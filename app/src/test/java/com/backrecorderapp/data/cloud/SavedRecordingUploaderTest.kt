@@ -1,5 +1,7 @@
 package com.backrecorderapp.data.cloud
 
+import com.backrecorderapp.diagnostics.NoOpCrashReporter
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -125,6 +127,7 @@ class SavedRecordingUploaderTest {
         appPreferences,
         subscriptionGate,
         uploadFailureNotifier,
+        NoOpCrashReporter,
         scope
     )
 

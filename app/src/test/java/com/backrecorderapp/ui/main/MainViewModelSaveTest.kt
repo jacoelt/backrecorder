@@ -1,5 +1,7 @@
 package com.backrecorderapp.ui.main
 
+import com.backrecorderapp.diagnostics.NoOpCrashReporter
+
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -99,6 +101,7 @@ class MainViewModelSaveTest {
             context,
             saveRecordingUseCase,
             failureNotifier,
+            NoOpCrashReporter,
             CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
             UnconfinedTestDispatcher()
         )

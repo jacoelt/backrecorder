@@ -31,6 +31,9 @@ class AppPreferences @Inject constructor(
         private val KEY_PENDING_RECOVERY_FOLDER = stringPreferencesKey("pending_recovery_folder")
         private val KEY_DRIVE_ACCOUNT_ID = stringPreferencesKey("drive_account_id")
         private val KEY_DRIVE_ACCOUNT_EMAIL = stringPreferencesKey("drive_account_email")
+        private val KEY_PRIVACY_CHOICES_MADE = booleanPreferencesKey("privacy_choices_made")
+        private val KEY_DIAGNOSTICS_CONSENT = booleanPreferencesKey("diagnostics_consent")
+        private val KEY_MARKETING_CONSENT = booleanPreferencesKey("marketing_consent")
     }
 
     val disclaimerAccepted: Flow<Boolean> = context.dataStore.data
@@ -75,8 +78,39 @@ class AppPreferences @Inject constructor(
     val driveAccountEmail: Flow<String?> = context.dataStore.data
         .map { it[KEY_DRIVE_ACCOUNT_EMAIL] }
 
+    /** Whether the first-launch privacy step has been answered, either way. */
+    val privacyChoicesMade: Flow<Boolean> = context.dataStore.data
+        .map { it[KEY_PRIVACY_CHOICES_MADE] ?: false }
+
+    val diagnosticsConsent: Flow<Boolean> = context.dataStore.data
+        .map { it[KEY_DIAGNOSTICS_CONSENT] ?: false }
+
+    val marketingConsent: Flow<Boolean> = context.dataStore.data
+        .map { it[KEY_MARKETING_CONSENT] ?: false }
+
     suspend fun setDisclaimerAccepted(accepted: Boolean) {
         context.dataStore.edit { it[KEY_DISCLAIMER_ACCEPTED] = accepted }
+    }
+
+    /** One edit, so the step is never recorded as answered without the answers themselves. */
+    suspend fun setPrivacyChoices(diagnostics: Boolean, marketing: Boolean) {
+        context.dataStore.edit {
+            it[KEY_DIAGNOSTICS_CONSENT] = diagnostics
+            it[KEY_MARKETING_CONSENT] = marketing
+            it[KEY_PRIVACY_CHOICES_MADE] = true
+        }
+    }
+
+    suspend fun setPrivacyChoicesMade(made: Boolean) {
+        context.dataStore.edit { it[KEY_PRIVACY_CHOICES_MADE] = made }
+    }
+
+    suspend fun setDiagnosticsConsent(consent: Boolean) {
+        context.dataStore.edit { it[KEY_DIAGNOSTICS_CONSENT] = consent }
+    }
+
+    suspend fun setMarketingConsent(consent: Boolean) {
+        context.dataStore.edit { it[KEY_MARKETING_CONSENT] = consent }
     }
 
     suspend fun setCloudUploadMode(mode: CloudUploadMode) {

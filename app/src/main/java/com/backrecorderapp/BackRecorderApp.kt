@@ -7,6 +7,8 @@ import com.backrecorderapp.data.cloud.CloudSyncManager
 import com.backrecorderapp.data.cloud.DriveAuthManager
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
+import com.backrecorderapp.diagnostics.CrashContextKeys
+import com.backrecorderapp.diagnostics.DiagnosticsConsentGate
 import com.backrecorderapp.notification.NotificationChannels
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +25,8 @@ class BackRecorderApp : Application() {
     @Inject lateinit var driveAuthManager: DriveAuthManager
     @Inject lateinit var cloudSyncManager: CloudSyncManager
     @Inject lateinit var appPreferences: AppPreferences
+    @Inject lateinit var diagnosticsConsentGate: DiagnosticsConsentGate
+    @Inject lateinit var crashContextKeys: CrashContextKeys
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -36,6 +40,8 @@ class BackRecorderApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        diagnosticsConsentGate.start()
+        crashContextKeys.start()
         NotificationChannels.createAll(this)
         billingRepository.connect()
         resumeCloudSync()

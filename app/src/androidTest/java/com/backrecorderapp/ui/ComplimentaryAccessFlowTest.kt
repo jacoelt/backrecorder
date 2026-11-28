@@ -79,6 +79,8 @@ class ComplimentaryAccessFlowTest {
                     appPreferences::setDisclaimerAccepted
                 )
                 appPreferences.setDisclaimerAccepted(true)
+                preferences.capture(appPreferences.privacyChoicesMade, appPreferences::setPrivacyChoicesMade)
+                appPreferences.setPrivacyChoicesMade(true)
             }
         }
     }

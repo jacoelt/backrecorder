@@ -19,11 +19,13 @@ import androidx.navigation.compose.rememberNavController
 import com.backrecorderapp.ui.disclaimer.DisclaimerScreen
 import com.backrecorderapp.ui.disclaimer.DisclaimerViewModel
 import com.backrecorderapp.ui.main.MainScreen
+import com.backrecorderapp.ui.privacy.PrivacyConsentScreen
 import com.backrecorderapp.ui.settings.SettingsScreen
 
 object Routes {
     const val DISCLAIMER = "disclaimer"
     const val DISCLAIMER_REVIEW = "disclaimer_review"
+    const val PRIVACY_CONSENT = "privacy_consent"
     const val MAIN = "main"
     const val SETTINGS = "settings"
 }
@@ -33,9 +35,12 @@ fun NavGraph() {
     val navController = rememberNavController()
     val disclaimerViewModel: DisclaimerViewModel = hiltViewModel()
     val disclaimerAccepted by disclaimerViewModel.disclaimerAccepted.collectAsState()
+    val privacyChoicesMade by disclaimerViewModel.privacyChoicesMade.collectAsState()
 
     // Wait for DataStore to load before choosing start destination
-    val accepted = disclaimerAccepted ?: run {
+    val accepted = disclaimerAccepted
+    val choicesMade = privacyChoicesMade
+    if (accepted == null || choicesMade == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -50,18 +55,35 @@ fun NavGraph() {
         return
     }
 
-    val startDestination = if (accepted) Routes.MAIN else Routes.DISCLAIMER
+    // Users who accepted the disclaimer before #129 have never been asked, so they get the
+    // privacy step once on their next launch.
+    val startDestination = when {
+        !accepted -> Routes.DISCLAIMER
+        !choicesMade -> Routes.PRIVACY_CONSENT
+        else -> Routes.MAIN
+    }
 
     NavHost(navController = navController, startDestination = startDestination) {
         composable(Routes.DISCLAIMER) {
             DisclaimerScreen(
                 onAccepted = {
-                    navController.navigate(Routes.MAIN) {
+                    val next = if (choicesMade) Routes.MAIN else Routes.PRIVACY_CONSENT
+                    navController.navigate(next) {
                         popUpTo(Routes.DISCLAIMER) { inclusive = true }
                     }
                 },
                 onDeclined = {
                     android.os.Process.killProcess(android.os.Process.myPid())
+                }
+            )
+        }
+
+        composable(Routes.PRIVACY_CONSENT) {
+            PrivacyConsentScreen(
+                onDone = {
+                    navController.navigate(Routes.MAIN) {
+                        popUpTo(Routes.PRIVACY_CONSENT) { inclusive = true }
+                    }
                 }
             )
         }

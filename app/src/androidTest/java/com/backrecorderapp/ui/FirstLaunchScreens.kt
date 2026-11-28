@@ -42,6 +42,15 @@ internal object FirstLaunchScreens {
         rule.onNodeWithText(accept).performClick()
     }
 
+    /** The privacy step that follows the disclaimer; Continue without touching either switch. */
+    fun continueWithDefaultPrivacyChoices(rule: MainComposeRule) {
+        val title = rule.activity.getString(R.string.privacy_title)
+        rule.waitUntil(timeoutMillis = AWAIT_TIMEOUT_MS) {
+            rule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(rule.activity.getString(R.string.privacy_continue)).performClick()
+    }
+
     fun awaitDisclaimer(rule: MainComposeRule) {
         val title = rule.activity.getString(R.string.disclaimer_title)
 

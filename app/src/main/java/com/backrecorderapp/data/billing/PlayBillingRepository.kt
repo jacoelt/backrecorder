@@ -13,6 +13,7 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.backrecorderapp.di.ApplicationScope
+import com.backrecorderapp.diagnostics.CrashReporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +38,8 @@ import kotlin.coroutines.resume
 @Singleton
 class PlayBillingRepository @Inject constructor(
     clientFactory: BillingClientFactory,
-    @ApplicationScope private val appScope: CoroutineScope
+    @ApplicationScope private val appScope: CoroutineScope,
+    private val crashReporter: CrashReporter
 ) : BillingRepository, PurchasesUpdatedListener {
 
     companion object {
@@ -462,7 +464,7 @@ class PlayBillingRepository @Inject constructor(
     /** Connects if needed and asks Play for the product, retrying once over a dropped binding. */
     private suspend fun connectAndQueryOffer(): OfferQuery {
         if (!billingClient.isReady) {
-            ensureConnected()?.let { return OfferQuery.Failed(it) }
+            ensureConnected()?.let { return OfferQuery.Failed(reportFailure(it, "connect failed")) }
         }
 
         val query = queryPremiumOffer()
@@ -472,8 +474,12 @@ class PlayBillingRepository @Inject constructor(
         // reports ready right up to the moment it dies, so there is no check that closes the
         // window. Reconnect and ask once more rather than make the user tap through a
         // "billing unavailable" for a service that is back a second later.
-        if (ensureConnected() != null) return query
-        return queryPremiumOffer()
+        if (ensureConnected() != null) {
+            return OfferQuery.Failed(
+                reportFailure(query.failure, "reconnect failed after a dropped binding")
+            )
+        }
+        return queryPremiumOffer(isRetry = true)
     }
 
     /** Null once connected; otherwise the failure to report. */
@@ -573,7 +579,8 @@ class PlayBillingRepository @Inject constructor(
         data class Failed(val failure: PurchaseFailure, val retryable: Boolean = false) : OfferQuery
     }
 
-    private suspend fun queryPremiumOffer(): OfferQuery = suspendCancellableCoroutine { cont ->
+    private suspend fun queryPremiumOffer(isRetry: Boolean = false): OfferQuery =
+        suspendCancellableCoroutine { cont ->
         val productList = listOf(
             QueryProductDetailsParams.Product.newBuilder()
                 .setProductId(BillingRepository.PREMIUM_SUBSCRIPTION_ID)
@@ -599,12 +606,16 @@ class PlayBillingRepository @Inject constructor(
                 }
                 val retryable = code == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED ||
                     code == BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE
-                cont.resume(
-                    OfferQuery.Failed(
-                        reportFailure(failure, "queryProductDetails: $code ${billingResult.debugMessage}"),
-                        retryable = retryable
-                    )
-                )
+                val detail = "queryProductDetails: $code ${billingResult.debugMessage}"
+                // A first attempt that will be retried is not a failure yet; reporting it would
+                // record a non-fatal for a hand-off that then succeeds.
+                val reported = if (retryable && !isRetry) {
+                    Log.w(TAG, "Offer query dropped, retrying: $detail")
+                    failure
+                } else {
+                    reportFailure(failure, detail)
+                }
+                cont.resume(OfferQuery.Failed(reported, retryable = retryable))
                 return@queryProductDetailsAsync
             }
 
@@ -682,6 +693,14 @@ class PlayBillingRepository @Inject constructor(
     /** Logs the detail the user never sees and returns [failure], so callers can `return` it. */
     private fun reportFailure(failure: PurchaseFailure, detail: String): PurchaseFailure {
         Log.w(TAG, "Upgrade hand-off failed ($failure): $detail")
+        // Only the two that mean the app or Play misbehaved: PRODUCT_UNAVAILABLE is a Play
+        // Console setting and BILLING_BUSY is ordinary queueing between the two screens.
+        if (failure == PurchaseFailure.LAUNCH_FAILED || failure == PurchaseFailure.BILLING_UNAVAILABLE) {
+            crashReporter.recordNonFatal(
+                IllegalStateException("Upgrade hand-off failed ($failure): $detail"),
+                "billing_handoff_failed"
+            )
+        }
         return failure
     }
 

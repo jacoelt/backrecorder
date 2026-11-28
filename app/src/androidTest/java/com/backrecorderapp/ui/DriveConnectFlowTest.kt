@@ -105,6 +105,8 @@ class DriveConnectFlowTest {
                     appPreferences::setDriveDisconnected
                 )
                 appPreferences.setDisclaimerAccepted(true)
+                preferences.capture(appPreferences.privacyChoicesMade, appPreferences::setPrivacyChoicesMade)
+                appPreferences.setPrivacyChoicesMade(true)
                 appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
                 // Seeded so the screen's init-time restoreSession() is skipped: this test is
                 // about what the tap does, and an unrelated grant restore racing it would make

@@ -23,6 +23,9 @@ interface SegmentDao {
     @Query("SELECT * FROM segments ORDER BY startTime ASC")
     fun getAllSegments(): Flow<List<SegmentEntity>>
 
+    @Query("SELECT COUNT(*) FROM segments")
+    fun observeSegmentCount(): Flow<Int>
+
     @Query("SELECT * FROM segments WHERE id = :id")
     suspend fun getById(id: String): SegmentEntity?
 

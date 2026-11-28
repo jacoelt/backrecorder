@@ -64,6 +64,20 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
 
+      # Turns on Crashlytics (#129). Optional on purpose: without the secret the build still
+      # succeeds and ships with crash reporting compiled out to a no-op, which the warning names.
+      - name: Decode google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > app/google-services.json
+            echo "- Crash reporting: enabled (google-services.json present)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON_B64 is not set; this release has no crash reporting."
+            echo "- Crash reporting: **disabled** (GOOGLE_SERVICES_JSON_B64 not set)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build signed release AAB
         env:
           RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/release.jks

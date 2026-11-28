@@ -31,7 +31,8 @@ interface RecordingFlusher {
 sealed class SaveResult {
     data object Success : SaveResult()
     data class UpgradeRequired(val reason: BlockReason) : SaveResult()
-    data class Error(val message: String) : SaveResult()
+    /** [cause] is set when the failure was a throw, so it can be reported as a non-fatal (#129). */
+    data class Error(val message: String, val cause: Throwable? = null) : SaveResult()
 }
 
 class SaveRecordingUseCase @Inject constructor(
@@ -97,14 +98,15 @@ class SaveRecordingUseCase @Inject constructor(
             } catch (e: TimeoutCancellationException) {
                 return SaveResult.Error(
                     "Timed out waiting for the in-progress recording to be finalized. " +
-                        "Please try again."
+                        "Please try again.",
+                    e
                 )
             } catch (e: CancellationException) {
                 // The caller's own cancellation — the save screen went away. Let it
                 // propagate instead of reporting an error for a save nobody is waiting on.
                 throw e
             } catch (e: Exception) {
-                return SaveResult.Error("Failed to finalize in-progress recording: ${e.message}")
+                return SaveResult.Error("Failed to finalize in-progress recording: ${e.message}", e)
             }
             effectiveEndTime = minOf(endTime, flushMoment)
             segments = segmentManager.getSegmentsInRange(startTime, effectiveEndTime)
@@ -122,7 +124,7 @@ class SaveRecordingUseCase @Inject constructor(
             }
             SaveResult.Success
         } catch (e: Exception) {
-            SaveResult.Error(e.message ?: "Unknown error while saving")
+            SaveResult.Error(e.message ?: "Unknown error while saving", e)
         }
     }
 
