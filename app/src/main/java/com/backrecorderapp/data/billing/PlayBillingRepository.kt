@@ -474,8 +474,12 @@ class PlayBillingRepository @Inject constructor(
         // reports ready right up to the moment it dies, so there is no check that closes the
         // window. Reconnect and ask once more rather than make the user tap through a
         // "billing unavailable" for a service that is back a second later.
-        if (ensureConnected() != null) return query
-        return queryPremiumOffer()
+        if (ensureConnected() != null) {
+            return OfferQuery.Failed(
+                reportFailure(query.failure, "reconnect failed after a dropped binding")
+            )
+        }
+        return queryPremiumOffer(isRetry = true)
     }
 
     /** Null once connected; otherwise the failure to report. */
@@ -575,7 +579,8 @@ class PlayBillingRepository @Inject constructor(
         data class Failed(val failure: PurchaseFailure, val retryable: Boolean = false) : OfferQuery
     }
 
-    private suspend fun queryPremiumOffer(): OfferQuery = suspendCancellableCoroutine { cont ->
+    private suspend fun queryPremiumOffer(isRetry: Boolean = false): OfferQuery =
+        suspendCancellableCoroutine { cont ->
         val productList = listOf(
             QueryProductDetailsParams.Product.newBuilder()
                 .setProductId(BillingRepository.PREMIUM_SUBSCRIPTION_ID)
@@ -601,12 +606,16 @@ class PlayBillingRepository @Inject constructor(
                 }
                 val retryable = code == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED ||
                     code == BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE
-                cont.resume(
-                    OfferQuery.Failed(
-                        reportFailure(failure, "queryProductDetails: $code ${billingResult.debugMessage}"),
-                        retryable = retryable
-                    )
-                )
+                val detail = "queryProductDetails: $code ${billingResult.debugMessage}"
+                // A first attempt that will be retried is not a failure yet; reporting it would
+                // record a non-fatal for a hand-off that then succeeds.
+                val reported = if (retryable && !isRetry) {
+                    Log.w(TAG, "Offer query dropped, retrying: $detail")
+                    failure
+                } else {
+                    reportFailure(failure, detail)
+                }
+                cont.resume(OfferQuery.Failed(reported, retryable = retryable))
                 return@queryProductDetailsAsync
             }
 

@@ -80,7 +80,7 @@
 
     <!-- Privacy consent -->
     <string name="privacy_title">Privacy choices</string>
-    <string name="privacy_intro">Both are off unless you turn them on, and declining changes nothing about how the app works. Your recordings, file names and Google account are never included.</string>
+    <string name="privacy_intro">Both are off unless you turn them on, and declining changes nothing about how the app works. Your recordings and Google account are never included.</string>
     <string name="privacy_diagnostics">Crash and error reports</string>
     <string name="privacy_diagnostics_desc">Sends a report when the app crashes, freezes or hits an error, so it can be fixed. Uses Firebase Crashlytics.</string>
     <string name="privacy_marketing">Marketing measurement</string>

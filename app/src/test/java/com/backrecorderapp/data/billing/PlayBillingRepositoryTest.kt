@@ -1,6 +1,6 @@
 package com.backrecorderapp.data.billing
 
-import com.backrecorderapp.diagnostics.NoOpCrashReporter
+import com.backrecorderapp.diagnostics.FakeCrashReporter
 
 import android.app.Activity
 import android.text.TextUtils
@@ -110,11 +110,13 @@ class PlayBillingRepositoryTest {
         unmockkStatic(TextUtils::class)
     }
 
+    private val crashReporter = FakeCrashReporter()
+
     private fun TestScope.createRepository(): PlayBillingRepository {
         val factory = object : BillingClientFactory {
             override fun create(listener: PurchasesUpdatedListener): BillingClient = client
         }
-        return PlayBillingRepository(factory, this, NoOpCrashReporter)
+        return PlayBillingRepository(factory, this, crashReporter)
     }
 
     /** What the production code asked Play for, captured by [stubProductQuery]. */
@@ -630,6 +632,21 @@ class PlayBillingRepositoryTest {
 
         assertNull(createRepository().launchPurchaseFlow(activity, monthlyPlan))
         verify(exactly = 2) { client.queryProductDetailsAsync(any<QueryProductDetailsParams>(), any()) }
+        assertEquals(
+            "a dropped query that the retry recovers is not a failure",
+            emptyList<String>(),
+            crashReporter.nonFatals.map { it.second }
+        )
+    }
+
+    @Test
+    fun `a query that drops twice is reported as one non-fatal`() = runTest {
+        every { client.isReady } returns true
+        stubProductQuery(premiumProduct(), code = BillingClient.BillingResponseCode.SERVICE_DISCONNECTED)
+
+        createRepository().launchPurchaseFlow(activity, monthlyPlan)
+
+        assertEquals(listOf("billing_handoff_failed"), crashReporter.nonFatals.map { it.second })
     }
 
     /** A product Play genuinely does not have is not retried - that is not a transient error. */

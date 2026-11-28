@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,7 +40,9 @@ fun PrivacyConsentScreen(
     // Local until Continue: the step is answered as a pair, and a rotation must not reset a switch.
     var diagnostics by rememberSaveable { mutableStateOf(false) }
     var marketing by rememberSaveable { mutableStateOf(false) }
-    var saving by rememberSaveable { mutableStateOf(false) }
+    // Not saveable: the save and the navigation it ends in belong to the composition that tapped,
+    // so a recreated screen restoring `true` would hold a Continue nothing will ever re-enable.
+    var saving by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
