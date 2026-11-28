@@ -464,7 +464,7 @@ class PlayBillingRepository @Inject constructor(
     /** Connects if needed and asks Play for the product, retrying once over a dropped binding. */
     private suspend fun connectAndQueryOffer(): OfferQuery {
         if (!billingClient.isReady) {
-            ensureConnected()?.let { return OfferQuery.Failed(it) }
+            ensureConnected()?.let { return OfferQuery.Failed(reportFailure(it, "connect failed")) }
         }
 
         val query = queryPremiumOffer()

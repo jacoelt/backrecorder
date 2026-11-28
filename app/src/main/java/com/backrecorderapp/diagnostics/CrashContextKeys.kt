@@ -37,12 +37,12 @@ class CrashContextKeys @Inject constructor(
     companion object {
         private const val TAG = "CrashContextKeys"
 
-        const val IS_RECORDING = "is_recording"
-        const val PREMIUM = "premium"
-        const val STATUS_RESOLVED = "status_resolved"
-        const val UPLOAD_MODE = "upload_mode"
-        const val DRIVE_CONNECTED = "drive_connected"
-        const val SEGMENT_COUNT = "segment_count"
+        private const val IS_RECORDING = "is_recording"
+        private const val PREMIUM = "premium"
+        private const val STATUS_RESOLVED = "status_resolved"
+        private const val UPLOAD_MODE = "upload_mode"
+        private const val DRIVE_CONNECTED = "drive_connected"
+        private const val SEGMENT_COUNT = "segment_count"
 
         fun segmentCountBucket(count: Int): String = when {
             count <= 0 -> "0"

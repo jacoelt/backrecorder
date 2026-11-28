@@ -10,6 +10,32 @@ import java.io.FileNotFoundException
 class CrashReportSanitizerTest {
 
     @Test
+    fun `scrubs SAF document ids and one-segment file names`() {
+        val scrubbed = CrashReportSanitizer.scrub(
+            "Missing file for primary:My meeting.m4a at /storage/emulated/0/My meeting.m4a"
+        )
+
+        assertFalse(scrubbed, scrubbed.contains("meeting"))
+        assertFalse(scrubbed, scrubbed.contains("primary:My"))
+        assertFalse(CrashReportSanitizer.scrub("open /My meeting.m4a").contains("meeting"))
+        assertEquals(
+            "queryProductDetails: 2 msg",
+            CrashReportSanitizer.scrub("queryProductDetails: 2 msg")
+        )
+    }
+
+    @Test
+    fun `a cause chain deeper than the inspected depth is not passed through whole`() {
+        var chain: Throwable = FileNotFoundException("/storage/emulated/0/Meeting with Bob.m4a")
+        repeat(9) { chain = RuntimeException("wrapped", chain) }
+
+        val sanitized = CrashReportSanitizer.sanitize(chain)
+
+        val messages = generateSequence(sanitized) { it.cause }.mapNotNull { it.message }.toList()
+        assertFalse(messages.toString(), messages.any { it.contains("Bob") })
+    }
+
+    @Test
     fun `scrubs paths, uris and addresses`() {
         assertEquals(
             "<path>: open failed: ENOENT",

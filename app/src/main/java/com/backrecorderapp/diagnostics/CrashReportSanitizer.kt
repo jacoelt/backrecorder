@@ -13,24 +13,30 @@ object CrashReportSanitizer {
     private val email = Regex("""[\w.+\-]+@[\w\-]+(\.[\w\-]+)+""")
     // Segments may contain spaces, because recording names do; that can swallow the rest of a
     // sentence up to the next colon or quote, and over-scrubbing is the right way to be wrong.
-    private val path = Regex("""(?:/[^/\n:'"]+){2,}/?""")
+    // A lone `/My meeting.m4a` is one segment; the extension is what marks it as a file name.
+    private val path = Regex("""(?:/[^/\n:'"]+){2,}/?|/[^/\s:'"][^/\n:'"]*\.\w{1,5}\b""")
+    // SAF document ids (`primary:Music/My meeting.m4a`) carry the name with no leading slash.
+    private val documentId = Regex("""\b[\w\-]+:(?=[^\s/])[^\n:'"]*[/.][^\n:'"]*""")
 
     fun scrub(text: String): String = text
         .replace(uri, "<uri>")
         .replace(email, "<email>")
+        .replace(documentId, "<path>")
         .replace(path, "<path>")
 
     /**
      * [throwable] itself when nothing in its cause chain needs scrubbing, so Crashlytics keeps
      * grouping by the real exception type; otherwise a copy whose messages are scrubbed and whose
-     * stack traces are the originals.
+     * stack traces are the originals. A chain longer than the inspected depth is always copied,
+     * since the copy is what drops the causes nobody looked at.
      */
-    fun sanitize(throwable: Throwable): Throwable =
-        if (chain(throwable).all { it.message == null || scrub(it.message!!) == it.message }) {
-            throwable
-        } else {
-            copyScrubbed(throwable, 0)
-        }
+    fun sanitize(throwable: Throwable): Throwable {
+        val inspected = chain(throwable)
+        val clean = inspected.all { it.message == null || scrub(it.message!!) == it.message }
+        val truncated = inspected.size == MAX_CAUSE_DEPTH &&
+            inspected.last().cause.let { it != null && it !== inspected.last() }
+        return if (clean && !truncated) throwable else copyScrubbed(throwable, 0)
+    }
 
     private fun chain(throwable: Throwable): List<Throwable> =
         generateSequence(throwable) { it.cause?.takeIf { cause -> cause !== it } }

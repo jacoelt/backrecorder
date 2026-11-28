@@ -247,6 +247,7 @@ class PlayBillingRepositoryTest {
             createRepository().launchPurchaseFlow(activity, monthlyPlan)
         )
         verify(exactly = 0) { client.launchBillingFlow(any(), any()) }
+        assertEquals(emptyList<String>(), crashReporter.nonFatals.map { it.second })
     }
 
     @Test
@@ -286,6 +287,7 @@ class PlayBillingRepositoryTest {
             PurchaseFailure.LAUNCH_FAILED,
             createRepository().launchPurchaseFlow(activity, monthlyPlan)
         )
+        assertEquals(listOf("billing_handoff_failed"), crashReporter.nonFatals.map { it.second })
     }
 
     @Test
@@ -315,6 +317,7 @@ class PlayBillingRepositoryTest {
             PurchaseFailure.BILLING_UNAVAILABLE,
             createRepository().launchPurchaseFlow(activity, monthlyPlan)
         )
+        assertEquals(listOf("billing_handoff_failed"), crashReporter.nonFatals.map { it.second })
     }
 
     /**
@@ -660,6 +663,7 @@ class PlayBillingRepositoryTest {
             createRepository().launchPurchaseFlow(activity, monthlyPlan)
         )
         verify(exactly = 1) { client.queryProductDetailsAsync(any<QueryProductDetailsParams>(), any()) }
+        assertEquals(emptyList<String>(), crashReporter.nonFatals.map { it.second })
     }
 
     /**

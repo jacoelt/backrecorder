@@ -3,6 +3,7 @@ package com.backrecorderapp.ui.privacy
 import android.util.Log
 import com.backrecorderapp.data.preferences.ConsentRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -39,6 +40,18 @@ class PrivacyViewModelTest {
     fun tearDown() {
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
+    }
+
+    @Test
+    fun `the first-launch answer is saved the right way round before moving on`() {
+        val viewModel = PrivacyViewModel(consentRepository)
+        var moved = false
+
+        viewModel.saveChoices(diagnostics = true, marketing = false) { moved = true }
+
+        coVerify { consentRepository.saveChoices(diagnostics = true, marketing = false) }
+        assertTrue(moved)
+        assertFalse(viewModel.saveFailed.value)
     }
 
     @Test
