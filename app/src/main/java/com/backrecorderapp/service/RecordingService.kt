@@ -302,6 +302,9 @@ class RecordingService : Service() {
         startAmplitudeCapture()
 
         rotationJob = serviceScope.launch {
+            // Once per session: a failure that recurs every minute would otherwise be 60 reports
+            // an hour for one defect.
+            var rotationFailureReported = false
             while (isActive) {
                 delay(SegmentManager.SEGMENT_DURATION_MS)
                 try {
@@ -322,6 +325,10 @@ class RecordingService : Service() {
                     // the service kept recording into a single segment that was never finalized
                     // while `amplitudeBuffer` grew for hours (#48). Log and take the next tick.
                     Log.e(TAG, "Segment rotation failed; continuing with the next one", e)
+                    if (!rotationFailureReported) {
+                        rotationFailureReported = true
+                        crashReporter.recordNonFatal(e, "segment_rotation_failed")
+                    }
                 }
             }
         }
