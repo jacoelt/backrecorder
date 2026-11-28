@@ -7,6 +7,8 @@ package com.backrecorderapp.diagnostics
  */
 object CrashReportSanitizer {
 
+    // Bounds the walk over a cause chain, which can also be cyclic. Real chains are a few levels
+    // deep; anything past this is dropped from the scrubbed copy.
     private const val MAX_CAUSE_DEPTH = 8
 
     private val uri = Regex("""\b[a-zA-Z][a-zA-Z0-9+.\-]*://\S+""")

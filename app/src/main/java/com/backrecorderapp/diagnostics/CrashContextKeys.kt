@@ -44,6 +44,8 @@ class CrashContextKeys @Inject constructor(
         private const val DRIVE_CONNECTED = "drive_connected"
         private const val SEGMENT_COUNT = "segment_count"
 
+        // Segments are one minute each (SegmentManager.SEGMENT_DURATION_MS), so these edges are
+        // roughly 10 min, 1 h, 6 h and the full 24 h buffer.
         fun segmentCountBucket(count: Int): String = when {
             count <= 0 -> "0"
             count <= 10 -> "1-10"
