@@ -102,8 +102,9 @@ internal fun createNotificationChannels() = NotificationChannels.createAll(appCo
  *
  * Relative order in a test: the Hilt rule, then `GrantPermissionRule` where a granted start is
  * wanted, then this rule, then the test's own seeding, then the compose rule if there is one.
- * `NavGraph` fixes its start destination from `disclaimerAccepted` on first composition, which is
- * why seeding has to sit above the compose rule rather than in a `@Before` method.
+ * `NavGraph` fixes its start destination from `disclaimerAccepted` and `privacyChoicesMade` on first
+ * composition, which is why seeding has to sit above the compose rule rather than in a `@Before`
+ * method.
  *
  * Because this rule sits outside the compose rule, its `after()` runs *after* the activity has
  * been torn down — later than an `@After` method would.

@@ -1,5 +1,7 @@
 package com.backrecorderapp.data.cloud
 
+import com.backrecorderapp.diagnostics.NoOpCrashReporter
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -134,6 +136,7 @@ class CloudSyncManagerTest {
             segmentManager = segmentManager,
             appPreferences = appPreferences,
             subscriptionGate = subscriptionGate,
+            crashReporter = NoOpCrashReporter,
             ioDispatcher = StandardTestDispatcher(scheduler)
         )
 

@@ -13,6 +13,7 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.backrecorderapp.di.ApplicationScope
+import com.backrecorderapp.diagnostics.CrashReporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +38,8 @@ import kotlin.coroutines.resume
 @Singleton
 class PlayBillingRepository @Inject constructor(
     clientFactory: BillingClientFactory,
-    @ApplicationScope private val appScope: CoroutineScope
+    @ApplicationScope private val appScope: CoroutineScope,
+    private val crashReporter: CrashReporter
 ) : BillingRepository, PurchasesUpdatedListener {
 
     companion object {
@@ -682,6 +684,14 @@ class PlayBillingRepository @Inject constructor(
     /** Logs the detail the user never sees and returns [failure], so callers can `return` it. */
     private fun reportFailure(failure: PurchaseFailure, detail: String): PurchaseFailure {
         Log.w(TAG, "Upgrade hand-off failed ($failure): $detail")
+        // Only the two that mean the app or Play misbehaved: PRODUCT_UNAVAILABLE is a Play
+        // Console setting and BILLING_BUSY is ordinary queueing between the two screens.
+        if (failure == PurchaseFailure.LAUNCH_FAILED || failure == PurchaseFailure.BILLING_UNAVAILABLE) {
+            crashReporter.recordNonFatal(
+                IllegalStateException("Upgrade hand-off failed ($failure): $detail"),
+                "billing_handoff_failed"
+            )
+        }
         return failure
     }
 

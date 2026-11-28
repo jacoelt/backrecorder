@@ -50,6 +50,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- Crash reporting is opt-in (#129): nothing is collected until the stored diagnostics
+             consent turns it on, including a crash on the very first launch. -->
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false" />
+
         <meta-data
             android:name="com.google.android.gms.version"
             android:value="@integer/google_play_services_version" />

@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.di.IoDispatcher
+import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.notification.SaveFailureNotifier
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,7 @@ class SaveCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val saveRecordingUseCase: SaveRecordingUseCase,
     private val failureNotifier: SaveFailureNotifier,
+    private val crashReporter: CrashReporter,
     @ApplicationScope private val applicationScope: CoroutineScope,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
@@ -128,7 +130,10 @@ class SaveCoordinator @Inject constructor(
             when (val result = saveRecordingUseCase.execute(startTime, endTime, outputUri)) {
                 is SaveResult.Success -> SaveOutcome.Saved
                 is SaveResult.UpgradeRequired -> SaveOutcome.UpgradeRequired(result.reason)
-                is SaveResult.Error -> SaveOutcome.Failed(result.message)
+                is SaveResult.Error -> {
+                    result.cause?.let { crashReporter.recordNonFatal(it, "save_failed") }
+                    SaveOutcome.Failed(result.message)
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -137,6 +142,7 @@ class SaveCoordinator @Inject constructor(
             // the application scope has no handler: an escaping throw would kill the process.
             // Raw SQLite or DataStore text means nothing to the person reading the message.
             Log.e(TAG, "Save failed", e)
+            crashReporter.recordNonFatal(e, "save_failed")
             SaveOutcome.Failed(UNEXPECTED_FAILURE)
         }
         if (outcome != SaveOutcome.Saved) deleteOutputUri(outputUri)

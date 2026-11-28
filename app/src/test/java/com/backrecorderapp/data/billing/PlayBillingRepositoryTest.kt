@@ -1,5 +1,7 @@
 package com.backrecorderapp.data.billing
 
+import com.backrecorderapp.diagnostics.NoOpCrashReporter
+
 import android.app.Activity
 import android.text.TextUtils
 import android.util.Log
@@ -112,7 +114,7 @@ class PlayBillingRepositoryTest {
         val factory = object : BillingClientFactory {
             override fun create(listener: PurchasesUpdatedListener): BillingClient = client
         }
-        return PlayBillingRepository(factory, this)
+        return PlayBillingRepository(factory, this, NoOpCrashReporter)
     }
 
     /** What the production code asked Play for, captured by [stubProductQuery]. */

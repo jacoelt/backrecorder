@@ -2,7 +2,8 @@ name: CI
 
 # `pull_request`, never `pull_request_target`: fork PRs run untrusted code, so
 # this workflow must never see a secret. It needs none — the release build is
-# left unsigned, and the app has no google-services.json dependency.
+# left unsigned, and without google-services.json the build applies no Firebase
+# plugin and binds a no-op crash reporter (#129). Only release.yml writes that file.
 on:
   push:
     branches: [main]

@@ -8,6 +8,7 @@ import com.google.api.client.http.HttpResponseException
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
 import com.backrecorderapp.di.ApplicationScope
+import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -50,6 +51,7 @@ class SavedRecordingUploader @Inject constructor(
     private val appPreferences: AppPreferences,
     private val subscriptionGate: SubscriptionGate,
     private val uploadFailureNotifier: UploadFailureNotifier,
+    private val crashReporter: CrashReporter,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) {
     companion object {
@@ -275,6 +277,10 @@ class SavedRecordingUploader @Inject constructor(
             return
         }
 
+        crashReporter.recordNonFatal(
+            IllegalStateException("Saved-recording upload failed after retries"),
+            "saved_upload_failed"
+        )
         reportFailure(displayName)
     }
 
@@ -315,6 +321,7 @@ class SavedRecordingUploader @Inject constructor(
                 throw e
             } catch (e: HttpResponseException) {
                 Log.e(TAG, "Saved-recording upload attempt $attempt failed", e)
+                crashReporter.log("Saved-recording upload attempt $attempt: HTTP ${e.statusCode}")
                 when {
                     // Neither a dead grant nor a full account can be fixed by asking again, so
                     // spending the remaining attempts on them only delays telling the user.
@@ -326,6 +333,7 @@ class SavedRecordingUploader @Inject constructor(
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Saved-recording upload attempt $attempt failed", e)
+                crashReporter.log("Saved-recording upload attempt $attempt: ${e.javaClass.name}")
                 Attempt.RETRYABLE
             }
         }

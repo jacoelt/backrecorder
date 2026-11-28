@@ -79,6 +79,11 @@ class FirstLaunchPermissionDeniedTest {
                     appPreferences::setDisclaimerAccepted
                 )
                 appPreferences.setDisclaimerAccepted(false)
+                preferences.capture(
+                    appPreferences.privacyChoicesMade,
+                    appPreferences::setPrivacyChoicesMade
+                )
+                appPreferences.setPrivacyChoicesMade(false)
             }
         }
     }
@@ -97,6 +102,7 @@ class FirstLaunchPermissionDeniedTest {
         }
 
         FirstLaunchScreens.acceptDisclaimer(composeRule)
+        FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
         FirstLaunchScreens.awaitIdleMainScreen(composeRule)
 
         val startRecording = composeRule.activity.getString(R.string.start_recording)

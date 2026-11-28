@@ -20,6 +20,7 @@ import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.di.ApplicationScope
+import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.service.recorder.AudioRecorder
 import com.backrecorderapp.service.recorder.AudioRecorderFactory
 import dagger.hilt.android.AndroidEntryPoint
@@ -113,6 +114,7 @@ class RecordingService : Service() {
     @Inject lateinit var waveformRepository: WaveformRepository
     @Inject lateinit var appPreferences: AppPreferences
     @Inject lateinit var audioRecorderFactory: AudioRecorderFactory
+    @Inject lateinit var crashReporter: CrashReporter
 
     /**
      * Where the open segment is closed from when the service stops (#62).
@@ -240,7 +242,7 @@ class RecordingService : Service() {
                 // before it means nothing will ever serve a queued request (issue #47).
                 Log.e(TAG, "Recording loop failed to start", e)
                 flushCoordinator.abandonAll(FlushAbandonedException())
-                stopBecauseRecordingFailed()
+                stopBecauseRecordingFailed(e)
             }
         }
 
@@ -308,7 +310,7 @@ class RecordingService : Service() {
                     // The service can no longer record. Carrying on would produce an empty file
                     // and a row every minute behind a notification that says it is recording.
                     Log.e(TAG, "Cannot open a new segment; stopping the service", e)
-                    stopBecauseRecordingFailed()
+                    stopBecauseRecordingFailed(e)
                     return@launch
                 } catch (e: CancellationException) {
                     // Must be rethrown, never swallowed by the catch below: it extends
@@ -334,7 +336,7 @@ class RecordingService : Service() {
                     Log.e(TAG, "Flush could not reopen a segment; stopping the service", e)
                     // Launched rather than awaited: the caller's flush must fail now, not after
                     // the settle delay below, and `SaveRecordingUseCase` bounds its own wait.
-                    serviceScope.launch { stopBecauseRecordingFailed() }
+                    serviceScope.launch { stopBecauseRecordingFailed(e) }
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Flush rotation failed", e)
@@ -497,7 +499,8 @@ class RecordingService : Service() {
      * [FOREGROUND_SETTLE_MS] so the framework does not kill the process for leaving the foreground
      * too soon after entering it.
      */
-    private suspend fun stopBecauseRecordingFailed() {
+    private suspend fun stopBecauseRecordingFailed(cause: Throwable) {
+        crashReporter.recordNonFatal(cause, "recording_stopped_on_failure")
         val startId = latestStartId
         _isRunning.value = false
         // Reopen the door for a start arriving during the settle below (#61). The jobs this one

@@ -1,5 +1,7 @@
 package com.backrecorderapp.data.cloud
 
+import com.backrecorderapp.diagnostics.NoOpCrashReporter
+
 import android.content.Context
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.segment.SegmentManager
@@ -40,6 +42,7 @@ class CloudSyncClassificationTest {
             segmentManager = mockk<SegmentManager>(relaxed = true),
             appPreferences = mockk<AppPreferences>(relaxed = true),
             subscriptionGate = mockk<SubscriptionGate>(relaxed = true),
+            crashReporter = NoOpCrashReporter,
             ioDispatcher = UnconfinedTestDispatcher()
         )
     }

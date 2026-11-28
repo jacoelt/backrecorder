@@ -1,5 +1,7 @@
 package com.backrecorderapp.ui.main
 
+import com.backrecorderapp.diagnostics.NoOpCrashReporter
+
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
@@ -122,6 +124,7 @@ class MainViewModelPurchaseTest {
             context,
             saveRecordingUseCase,
             mockk(relaxed = true),
+            NoOpCrashReporter,
             CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
             UnconfinedTestDispatcher()
         ),

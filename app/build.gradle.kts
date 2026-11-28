@@ -8,6 +8,16 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// google-services.json is never committed, and CI's PR jobs build without it (#129). Without the
+// file Firebase is never initialized, and DiagnosticsModule binds the no-op reporter. The release
+// workflow writes the file from a secret before building.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+    apply(plugin = libs.plugins.firebase.crashlytics.get().pluginId)
+} else {
+    logger.warn("app/google-services.json not found: building without Firebase, crash reporting is a no-op")
+}
+
 // Version lives in version.properties so a release is a reviewable one-line change,
 // and so the name and the generated code can never drift apart.
 val versionProps = Properties().apply {
@@ -171,6 +181,10 @@ dependencies {
     implementation(libs.google.api.client.android)
     implementation(libs.google.drive)
     implementation(libs.play.services.auth)
+
+    // Firebase
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.crashlytics)
 
     // Coroutines
     implementation(libs.coroutines.core)

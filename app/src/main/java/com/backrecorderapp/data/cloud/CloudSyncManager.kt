@@ -13,6 +13,7 @@ import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.di.IoDispatcher
+import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
 import com.google.api.client.http.HttpResponseException
@@ -47,6 +48,7 @@ class CloudSyncManager @Inject constructor(
     private val segmentManager: SegmentManager,
     private val appPreferences: AppPreferences,
     private val subscriptionGate: SubscriptionGate,
+    private val crashReporter: CrashReporter,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
     companion object {
@@ -236,7 +238,7 @@ class CloudSyncManager @Inject constructor(
      * restart that passes straight away still overwrites an earlier "paused" line. `Log.w` because
      * release strips everything below it (#107).
      */
-    private class GateTransitionLog {
+    private inner class GateTransitionLog {
         private var evaluated = false
         private var last: SyncRefusal? = null
 
@@ -246,8 +248,19 @@ class CloudSyncManager @Inject constructor(
             last = refusal
             if (refusal == null) {
                 Log.w(TAG, "Cloud sync gates passed; syncing")
+                crashReporter.log("Cloud sync gates passed")
             } else {
                 Log.w(TAG, "Cloud sync paused: ${refusal.name}")
+                crashReporter.log("Cloud sync paused: ${refusal.name}")
+                // The one refusal no user choice explains: the loop runs because uploads are on,
+                // and the grant it needs is missing (the #80/#107 shape). The others are a setting,
+                // the plan, the network, or billing not having answered yet at launch.
+                if (refusal == SyncRefusal.DRIVE_NOT_AUTHORIZED) {
+                    crashReporter.recordNonFatal(
+                        IllegalStateException("Cloud sync paused: ${refusal.name}"),
+                        "cloud_sync_refused"
+                    )
+                }
             }
         }
     }

@@ -60,6 +60,8 @@ import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.ui.components.BusyButton
 import com.backrecorderapp.ui.components.PlanChooserDialog
 import com.backrecorderapp.ui.components.UpgradeButton
+import com.backrecorderapp.ui.privacy.PrivacyChoiceRow
+import com.backrecorderapp.ui.privacy.PrivacyViewModel
 import com.backrecorderapp.util.findActivity
 import com.backrecorderapp.util.messageRes
 
@@ -74,7 +76,8 @@ const val REDEEM_CODE_FIELD_TEST_TAG = "redeem_code_field"
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onShowDisclaimer: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
+    privacyViewModel: PrivacyViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
     val showUpgrade by viewModel.showUpgradeDialog.collectAsState()
@@ -264,6 +267,12 @@ fun SettingsScreen(
                 dimmed = state.cloudUploadBlockedByPlan,
                 onClick = { viewModel.setCloudUploadMode(CloudUploadMode.ALWAYS_ON) }
             )
+
+            Spacer(modifier = Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(16.dp))
+
+            PrivacySection(privacyViewModel)
 
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider()
@@ -526,6 +535,38 @@ private fun DriveAccountRow(
                 Text(stringResource(R.string.settings_drive_disconnect))
             }
         }
+    }
+}
+
+@Composable
+private fun PrivacySection(viewModel: PrivacyViewModel) {
+    val diagnostics by viewModel.diagnostics.collectAsState()
+    val marketing by viewModel.marketing.collectAsState()
+    val saveFailed by viewModel.saveFailed.collectAsState()
+
+    Text(
+        text = stringResource(R.string.settings_privacy),
+        style = MaterialTheme.typography.titleMedium
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    PrivacyChoiceRow(
+        title = stringResource(R.string.privacy_diagnostics),
+        description = stringResource(R.string.privacy_diagnostics_desc),
+        checked = diagnostics,
+        onCheckedChange = viewModel::setDiagnostics
+    )
+    PrivacyChoiceRow(
+        title = stringResource(R.string.privacy_marketing),
+        description = stringResource(R.string.privacy_marketing_desc),
+        checked = marketing,
+        onCheckedChange = viewModel::setMarketing
+    )
+    if (saveFailed) {
+        Text(
+            text = stringResource(R.string.privacy_save_failed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
     }
 }
 

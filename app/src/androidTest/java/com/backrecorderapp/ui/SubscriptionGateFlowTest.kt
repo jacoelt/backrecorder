@@ -117,6 +117,8 @@ class SubscriptionGateFlowTest {
                     appPreferences::setDriveDisconnected
                 )
                 appPreferences.setDisclaimerAccepted(true)
+                preferences.capture(appPreferences.privacyChoicesMade, appPreferences::setPrivacyChoicesMade)
+                appPreferences.setPrivacyChoicesMade(true)
                 appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
                 appPreferences.setDriveDisconnected(false)
             }

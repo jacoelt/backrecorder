@@ -173,6 +173,8 @@ class RecordSelectSaveFlowTest {
                     appPreferences::setWasRecordingBeforeShutdown
                 )
                 appPreferences.setDisclaimerAccepted(true)
+                preferences.capture(appPreferences.privacyChoicesMade, appPreferences::setPrivacyChoicesMade)
+                appPreferences.setPrivacyChoicesMade(true)
             }
             bufferStart = seedHistory()
         }

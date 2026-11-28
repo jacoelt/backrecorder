@@ -23,6 +23,8 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -94,6 +96,11 @@ class FirstLaunchFlowTest {
                     appPreferences::setDisclaimerAccepted
                 )
                 appPreferences.setDisclaimerAccepted(false)
+                preferences.capture(
+                    appPreferences.privacyChoicesMade,
+                    appPreferences::setPrivacyChoicesMade
+                )
+                appPreferences.setPrivacyChoicesMade(false)
             }
         }
     }
@@ -104,11 +111,23 @@ class FirstLaunchFlowTest {
     @Test
     fun firstLaunchGoesDisclaimerThenMainScreenAndRecordsOncePermissionsAreHeld() {
         FirstLaunchScreens.acceptDisclaimer(composeRule)
+        FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
         FirstLaunchScreens.awaitIdleMainScreen(composeRule)
 
         awaitAcceptancePersisted()
+        assertPrivacyDefaultsPersisted()
         recordAndStop()
         assertDisclaimerSurvivesRecreation()
+    }
+
+    /**
+     * The privacy step navigates only once its write has returned, so these are already on disk:
+     * answered, and both choices still off (#129).
+     */
+    private fun assertPrivacyDefaultsPersisted() = runBlocking {
+        assertTrue(appPreferences.privacyChoicesMade.first())
+        assertFalse(appPreferences.diagnosticsConsent.first())
+        assertFalse(appPreferences.marketingConsent.first())
     }
 
     /**
