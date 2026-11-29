@@ -41,7 +41,7 @@ fun PrivacyConsentScreen(
     var diagnostics by rememberSaveable { mutableStateOf(false) }
     var marketing by rememberSaveable { mutableStateOf(false) }
     // Not saveable: the save and the navigation it ends in belong to the composition that tapped,
-    // so a recreated screen restoring `true` would hold a Continue nothing will ever re-enable.
+    // so a recreated screen restoring a non-null answer would hold both buttons disabled for good.
     var saving by remember { mutableStateOf<PrivacyAnswer?>(null) }
 
     Surface(
@@ -92,9 +92,10 @@ fun PrivacyConsentScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-            // Same size, same width, neither pre-selected: declining has to stay as easy as
-            // accepting, or the consent this step records is not valid under GDPR (#152).
             val savingDescription = stringResource(R.string.privacy_saving)
+            // Primary and secondary as #152 specifies, but the same size and width, the switches
+            // still off and declining still one tap: that parity is what keeps the consent valid
+            // under GDPR, so Continue must not be demoted further.
             BusyButton(
                 busy = saving == PrivacyAnswer.ALLOW_DIAGNOSTICS,
                 enabled = saving == null,

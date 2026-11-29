@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
  * that arrives during one. A button that still looked live would swallow that tap silently, which
  * is the dead button #72 and #74 exist to remove - so the refusal has to be visible wherever it
  * can happen. Shared so the Upgrade affordance and the chooser's Continue cannot drift apart.
+ * [outlined] draws the secondary action of a pair (the privacy step's Continue) with the same
+ * busy behaviour.
  */
 @Composable
 fun BusyButton(

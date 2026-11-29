@@ -16,6 +16,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +26,8 @@ import javax.inject.Inject
 
 /**
  * The privacy step's "Allow diagnostics & continue" (#152) keeps a marketing choice the user made,
- * and a rotation in between neither resets the switches nor leaves the buttons dead.
+ * and a rotation in between neither resets the switches nor leaves the buttons dead. "Continue"
+ * saves a changed switch as shown, which only the composable's handler decides.
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
@@ -81,6 +83,21 @@ class PrivacyStepTest {
         runBlocking {
             assertTrue(appPreferences.privacyChoicesMade.first())
             assertTrue(appPreferences.diagnosticsConsent.first())
+            assertTrue(appPreferences.marketingConsent.first())
+        }
+    }
+
+    @Test
+    fun continueSavesTheSwitchesExactlyAsShown() {
+        FirstLaunchScreens.awaitPrivacyStep(composeRule)
+        marketingSwitch().performClick()
+
+        FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
+        FirstLaunchScreens.awaitMainScreen(composeRule)
+
+        runBlocking {
+            assertTrue(appPreferences.privacyChoicesMade.first())
+            assertFalse(appPreferences.diagnosticsConsent.first())
             assertTrue(appPreferences.marketingConsent.first())
         }
     }

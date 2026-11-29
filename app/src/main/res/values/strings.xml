@@ -82,7 +82,7 @@
     <string name="privacy_title">Privacy choices</string>
     <string name="privacy_intro">Both are off unless you turn them on, and declining changes nothing about how the app works. Your recordings and Google account are never included.</string>
     <string name="privacy_diagnostics">Crash and error reports</string>
-    <string name="privacy_diagnostics_desc">Helps us find and fix crashes. Never includes your recordings. Uses Firebase Crashlytics.</string>
+    <string name="privacy_diagnostics_desc">Helps us find and fix crashes and errors. Never includes your recordings. Uses Firebase Crashlytics.</string>
     <string name="privacy_recommended">Recommended</string>
     <string name="privacy_marketing">Marketing measurement</string>
     <string name="privacy_marketing_desc">Lets us measure which advertising campaign led to your install, and whether the app turned out to be useful.</string>
