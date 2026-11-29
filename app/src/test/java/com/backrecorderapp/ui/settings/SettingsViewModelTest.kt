@@ -1367,9 +1367,13 @@ class SettingsViewModelTest {
     fun `a chosen upload mode is reported once it is stored (issue 130)`() = runTest {
         driveAuthorized.value = true
         cloudUploadMode.value = CloudUploadMode.WIFI_ONLY
+        coEvery { appPreferences.setCloudUploadMode(any()) } answers {
+            cloudUploadMode.value = firstArg()
+        }
 
         val viewModel = createViewModel()
         viewModel.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
+        viewModel.setCloudUploadMode(CloudUploadMode.OFF)
         viewModel.setCloudUploadMode(CloudUploadMode.OFF)
         advanceUntilIdle()
 
