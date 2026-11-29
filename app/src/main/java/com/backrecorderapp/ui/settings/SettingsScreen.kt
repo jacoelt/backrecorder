@@ -553,7 +553,8 @@ private fun PrivacySection(viewModel: PrivacyViewModel) {
         title = stringResource(R.string.privacy_diagnostics),
         description = stringResource(R.string.privacy_diagnostics_desc),
         checked = diagnostics,
-        onCheckedChange = viewModel::setDiagnostics
+        onCheckedChange = viewModel::setDiagnostics,
+        recommended = true
     )
     PrivacyChoiceRow(
         title = stringResource(R.string.privacy_marketing),
