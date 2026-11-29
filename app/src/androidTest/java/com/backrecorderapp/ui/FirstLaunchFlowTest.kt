@@ -111,22 +111,22 @@ class FirstLaunchFlowTest {
     @Test
     fun firstLaunchGoesDisclaimerThenMainScreenAndRecordsOncePermissionsAreHeld() {
         FirstLaunchScreens.acceptDisclaimer(composeRule)
-        FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
+        FirstLaunchScreens.allowDiagnosticsAndContinue(composeRule)
         FirstLaunchScreens.awaitIdleMainScreen(composeRule)
 
         awaitAcceptancePersisted()
-        assertPrivacyDefaultsPersisted()
+        assertOnlyDiagnosticsAllowed()
         recordAndStop()
         assertDisclaimerSurvivesRecreation()
     }
 
     /**
      * The privacy step navigates only once its write has returned, so these are already on disk:
-     * answered, and both choices still off (#129).
+     * answered, diagnostics on, and marketing still off because its switch was never touched (#152).
      */
-    private fun assertPrivacyDefaultsPersisted() = runBlocking {
+    private fun assertOnlyDiagnosticsAllowed() = runBlocking {
         assertTrue(appPreferences.privacyChoicesMade.first())
-        assertFalse(appPreferences.diagnosticsConsent.first())
+        assertTrue(appPreferences.diagnosticsConsent.first())
         assertFalse(appPreferences.marketingConsent.first())
     }
 

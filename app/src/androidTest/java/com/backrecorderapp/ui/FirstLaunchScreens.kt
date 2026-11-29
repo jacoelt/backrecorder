@@ -44,11 +44,26 @@ internal object FirstLaunchScreens {
 
     /** The privacy step that follows the disclaimer; Continue without touching either switch. */
     fun continueWithDefaultPrivacyChoices(rule: MainComposeRule) {
+        awaitPrivacyStep(rule)
+        rule.onNodeWithText(rule.activity.getString(R.string.privacy_continue)).performClick()
+    }
+
+    /** The privacy step's other answer (#152): diagnostics on, marketing as its switch shows. */
+    fun allowDiagnosticsAndContinue(rule: MainComposeRule) {
+        awaitPrivacyStep(rule)
+        rule.onNodeWithText(rule.activity.getString(R.string.privacy_allow_diagnostics_continue))
+            .performClick()
+    }
+
+    /** Waits for the step, and checks both answers are on offer and live — neither may be hidden. */
+    fun awaitPrivacyStep(rule: MainComposeRule) {
         val title = rule.activity.getString(R.string.privacy_title)
         rule.waitUntil(timeoutMillis = AWAIT_TIMEOUT_MS) {
             rule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText(rule.activity.getString(R.string.privacy_continue)).performClick()
+        listOf(R.string.privacy_allow_diagnostics_continue, R.string.privacy_continue).forEach {
+            rule.onNodeWithText(rule.activity.getString(it)).assertIsDisplayed().assertIsEnabled()
+        }
     }
 
     fun awaitDisclaimer(rule: MainComposeRule) {

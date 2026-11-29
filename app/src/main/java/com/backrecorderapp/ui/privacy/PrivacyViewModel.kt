@@ -45,6 +45,10 @@ class PrivacyViewModel @Inject constructor(
         }
     }
 
+    /** Diagnostics on, marketing exactly as its switch shows: never switched on as a side effect (#152). */
+    fun allowDiagnosticsAndContinue(marketing: Boolean, onSaved: () -> Unit) =
+        saveChoices(diagnostics = true, marketing = marketing, onSaved = onSaved)
+
     fun setDiagnostics(consent: Boolean) {
         viewModelScope.launch { write { consentRepository.setDiagnostics(consent) } }
     }

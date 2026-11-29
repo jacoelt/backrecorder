@@ -55,6 +55,47 @@ class PrivacyViewModelTest {
     }
 
     @Test
+    fun `allowing diagnostics leaves an untouched marketing switch off`() {
+        val viewModel = PrivacyViewModel(consentRepository)
+        var moved = false
+
+        viewModel.allowDiagnosticsAndContinue(marketing = false) { moved = true }
+
+        coVerify(exactly = 1) { consentRepository.saveChoices(diagnostics = true, marketing = false) }
+        assertTrue(moved)
+    }
+
+    @Test
+    fun `allowing diagnostics keeps marketing on when the user turned it on`() {
+        val viewModel = PrivacyViewModel(consentRepository)
+
+        viewModel.allowDiagnosticsAndContinue(marketing = true) {}
+
+        coVerify(exactly = 1) { consentRepository.saveChoices(diagnostics = true, marketing = true) }
+    }
+
+    @Test
+    fun `continue with both switches untouched saves both as off`() {
+        val viewModel = PrivacyViewModel(consentRepository)
+
+        viewModel.saveChoices(diagnostics = false, marketing = false) {}
+
+        coVerify(exactly = 1) { consentRepository.saveChoices(diagnostics = false, marketing = false) }
+    }
+
+    @Test
+    fun `a failed allow still moves the user on and reports the failure`() {
+        coEvery { consentRepository.saveChoices(any(), any()) } throws IOException("disk full")
+        val viewModel = PrivacyViewModel(consentRepository)
+        var moved = false
+
+        viewModel.allowDiagnosticsAndContinue(marketing = false) { moved = true }
+
+        assertTrue(moved)
+        assertTrue(viewModel.saveFailed.value)
+    }
+
+    @Test
     fun `a failed first-launch save still moves the user on`() {
         coEvery { consentRepository.saveChoices(any(), any()) } throws IOException("disk full")
         val viewModel = PrivacyViewModel(consentRepository)

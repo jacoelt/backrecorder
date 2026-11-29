@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -31,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.backrecorderapp.R
+import com.backrecorderapp.ui.components.BusyButton
 
 @Composable
 fun PrivacyConsentScreen(
@@ -42,7 +42,7 @@ fun PrivacyConsentScreen(
     var marketing by rememberSaveable { mutableStateOf(false) }
     // Not saveable: the save and the navigation it ends in belong to the composition that tapped,
     // so a recreated screen restoring `true` would hold a Continue nothing will ever re-enable.
-    var saving by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf<PrivacyAnswer?>(null) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -74,7 +74,8 @@ fun PrivacyConsentScreen(
                     title = stringResource(R.string.privacy_diagnostics),
                     description = stringResource(R.string.privacy_diagnostics_desc),
                     checked = diagnostics,
-                    onCheckedChange = { diagnostics = it }
+                    onCheckedChange = { diagnostics = it },
+                    recommended = true
                 )
                 PrivacyChoiceRow(
                     title = stringResource(R.string.privacy_marketing),
@@ -91,26 +92,46 @@ fun PrivacyConsentScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-            Button(
+            // Same size, same width, neither pre-selected: declining has to stay as easy as
+            // accepting, or the consent this step records is not valid under GDPR (#152).
+            val savingDescription = stringResource(R.string.privacy_saving)
+            BusyButton(
+                busy = saving == PrivacyAnswer.ALLOW_DIAGNOSTICS,
+                enabled = saving == null,
+                text = stringResource(R.string.privacy_allow_diagnostics_continue),
+                busyStateDescription = savingDescription,
                 onClick = {
-                    saving = true
+                    saving = PrivacyAnswer.ALLOW_DIAGNOSTICS
+                    viewModel.allowDiagnosticsAndContinue(marketing, onSaved = onDone)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            BusyButton(
+                busy = saving == PrivacyAnswer.AS_SHOWN,
+                enabled = saving == null,
+                text = stringResource(R.string.privacy_continue),
+                busyStateDescription = savingDescription,
+                onClick = {
+                    saving = PrivacyAnswer.AS_SHOWN
                     viewModel.saveChoices(diagnostics, marketing, onSaved = onDone)
                 },
-                enabled = !saving,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.privacy_continue))
-            }
+                modifier = Modifier.fillMaxWidth(),
+                outlined = true
+            )
         }
     }
 }
+
+private enum class PrivacyAnswer { ALLOW_DIAGNOSTICS, AS_SHOWN }
 
 @Composable
 fun PrivacyChoiceRow(
     title: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    recommended: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -121,6 +142,7 @@ fun PrivacyChoiceRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            if (recommended) RecommendedLabel()
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
@@ -131,6 +153,22 @@ fun PrivacyChoiceRow(
             checked = checked,
             onCheckedChange = null,
             modifier = Modifier.padding(start = 16.dp)
+        )
+    }
+}
+
+@Composable
+private fun RecommendedLabel() {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.padding(vertical = 4.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.privacy_recommended),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
         )
     }
 }

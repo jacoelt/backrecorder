@@ -22,6 +22,7 @@ import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.createNotificationChannels
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,6 +105,7 @@ class FirstLaunchPermissionDeniedTest {
         FirstLaunchScreens.acceptDisclaimer(composeRule)
         FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
         FirstLaunchScreens.awaitIdleMainScreen(composeRule)
+        assertPrivacyDefaultsPersisted()
 
         val startRecording = composeRule.activity.getString(R.string.start_recording)
         composeRule.onNodeWithText(startRecording).performClick()
@@ -142,6 +144,13 @@ class FirstLaunchPermissionDeniedTest {
         // and the platform SIGKILLs the app's processes on that flag change — under instrumentation
         // that is the test run, which fails as an unexplained "process crashed". The retry path
         // belongs in a manual pass; what is checked above is that nothing is broken or occluded.
+    }
+
+    /** Continue with untouched switches saves both as off; the step navigates only after the write. */
+    private fun assertPrivacyDefaultsPersisted() = runBlocking {
+        assertTrue(appPreferences.privacyChoicesMade.first())
+        assertFalse(appPreferences.diagnosticsConsent.first())
+        assertFalse(appPreferences.marketingConsent.first())
     }
 
     private fun isGranted(permission: String): Boolean =
