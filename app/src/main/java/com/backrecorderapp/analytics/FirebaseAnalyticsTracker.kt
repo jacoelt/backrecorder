@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.FirebaseAnalytics.ConsentStatus
 import com.google.firebase.analytics.FirebaseAnalytics.ConsentType
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Consent drives Google Consent Mode v2 and collection together, all four types as one choice:
@@ -12,8 +13,9 @@ import com.google.firebase.analytics.FirebaseAnalytics.ConsentType
  * types for EEA and UK traffic. The manifest denies everything until the first read lands.
  *
  * Events are dropped while consent is off rather than handed to the SDK. User properties are
- * always applied: they travel only on events, and dropping them would leave a later opt-in
- * reporting none until each value next changed.
+ * cached and re-applied on every enable: their follower sends each value once, the SDK may ignore
+ * them while collection is off, and a withdrawal's reset clears them, so an opt-in would
+ * otherwise report none until each value next changed.
  *
  * Every call is fenced, because callers include the application scope, which has no handler.
  */
@@ -27,6 +29,8 @@ class FirebaseAnalyticsTracker(
 
     @Volatile
     private var enabled = false
+
+    private val userProperties = ConcurrentHashMap<UserProperty, String>()
 
     override fun setCollectionEnabled(enabled: Boolean) = fenced {
         val withdrawn = this.enabled && !enabled
@@ -43,6 +47,7 @@ class FirebaseAnalyticsTracker(
         analytics.setAnalyticsCollectionEnabled(enabled)
         // Data gathered under the consent just withdrawn may still be waiting to upload.
         if (withdrawn) analytics.resetAnalyticsData()
+        if (enabled) userProperties.forEach { (property, value) -> analytics.setUserProperty(property.key, value) }
     }
 
     override fun log(event: AnalyticsEvent) = fenced {
@@ -52,6 +57,7 @@ class FirebaseAnalyticsTracker(
     }
 
     override fun setUserProperty(property: UserProperty, value: String) = fenced {
+        userProperties[property] = value
         analytics.setUserProperty(property.key, value)
     }
 

@@ -88,6 +88,8 @@ enum class DurationBucket(val value: String) {
 enum class NetworkType(val value: String) {
     WIFI("wifi"),
     CELLULAR("cellular"),
+
+    /** Connected over neither Wi-Fi nor cellular (ethernet, say); beyond the issue's three values. */
     OTHER("other"),
     NONE("none")
 }

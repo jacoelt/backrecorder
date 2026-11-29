@@ -93,6 +93,23 @@ class FirebaseAnalyticsTrackerTest {
     }
 
     @Test
+    fun `user properties set before an opt-in or wiped by a withdrawal are applied again`() {
+        tracker.setUserProperty(UserProperty.UPLOAD_MODE, "wifi_only")
+        tracker.setCollectionEnabled(true)
+        tracker.setCollectionEnabled(false)
+        tracker.setCollectionEnabled(true)
+
+        verifyOrder {
+            analytics.setUserProperty("upload_mode", "wifi_only")
+            analytics.setAnalyticsCollectionEnabled(true)
+            analytics.setUserProperty("upload_mode", "wifi_only")
+            analytics.resetAnalyticsData()
+            analytics.setAnalyticsCollectionEnabled(true)
+            analytics.setUserProperty("upload_mode", "wifi_only")
+        }
+    }
+
+    @Test
     fun `a throwing SDK does not reach the caller`() {
         every { analytics.setConsent(any()) } throws IllegalStateException()
 
