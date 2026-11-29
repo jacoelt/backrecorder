@@ -1,5 +1,6 @@
 package com.backrecorderapp.ui.main
 
+import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
 
 import android.app.Activity
@@ -54,6 +55,8 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelPurchaseTest {
+
+    private val analytics = mockk<Analytics>(relaxed = true)
 
     private lateinit var context: Context
     private lateinit var segmentManager: SegmentManager
@@ -125,6 +128,7 @@ class MainViewModelPurchaseTest {
             saveRecordingUseCase,
             mockk(relaxed = true),
             NoOpCrashReporter,
+            analytics,
             CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
             UnconfinedTestDispatcher()
         ),
@@ -132,7 +136,8 @@ class MainViewModelPurchaseTest {
         cloudSyncManager,
         savedRecordingUploader,
         billingRepository,
-        subscriptionGate
+        subscriptionGate,
+        analytics
     )
 
     @Test
