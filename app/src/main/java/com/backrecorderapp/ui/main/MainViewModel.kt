@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.cloud.CloudSyncManager
 import com.backrecorderapp.data.cloud.SavedRecordingUploader
@@ -128,7 +129,8 @@ class MainViewModel @Inject constructor(
     private val cloudSyncManager: CloudSyncManager,
     private val savedRecordingUploader: SavedRecordingUploader,
     private val billingRepository: BillingRepository,
-    private val subscriptionGate: SubscriptionGate
+    private val subscriptionGate: SubscriptionGate,
+    private val analytics: Analytics
 ) : ViewModel() {
 
     /**
@@ -348,6 +350,7 @@ class MainViewModel @Inject constructor(
             } else {
                 appPreferences.setWasRecordingBeforeShutdown(true)
                 RecordingService.start(context)
+                analytics.recordingStarted()
             }
         }
     }

@@ -19,6 +19,16 @@ enum class CloudUploadMode {
     OFF, WIFI_ONLY, ALWAYS_ON
 }
 
+/**
+ * What analytics reports as a first occurrence (#130). Kept here rather than derived from the
+ * database, which a `pm clear` or a reinstall empties.
+ */
+enum class Milestone(internal val key: Preferences.Key<Boolean>) {
+    RECORDING_STARTED(booleanPreferencesKey("milestone_recording_started")),
+    RECORDING_SAVED(booleanPreferencesKey("milestone_recording_saved")),
+    DRIVE_CONNECTED(booleanPreferencesKey("milestone_drive_connected"))
+}
+
 @Singleton
 class AppPreferences @Inject constructor(
     @ApplicationContext private val context: Context
@@ -111,6 +121,16 @@ class AppPreferences @Inject constructor(
 
     suspend fun setMarketingConsent(consent: Boolean) {
         context.dataStore.edit { it[KEY_MARKETING_CONSENT] = consent }
+    }
+
+    /** True exactly once per install for each [milestone]: the read and the write are one edit. */
+    suspend fun claimMilestone(milestone: Milestone): Boolean {
+        var first = false
+        context.dataStore.edit {
+            first = it[milestone.key] != true
+            it[milestone.key] = true
+        }
+        return first
     }
 
     suspend fun setCloudUploadMode(mode: CloudUploadMode) {

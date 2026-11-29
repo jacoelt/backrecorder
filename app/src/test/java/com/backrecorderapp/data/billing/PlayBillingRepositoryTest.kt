@@ -1,5 +1,6 @@
 package com.backrecorderapp.data.billing
 
+import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.diagnostics.FakeCrashReporter
 
 import android.app.Activity
@@ -111,12 +112,13 @@ class PlayBillingRepositoryTest {
     }
 
     private val crashReporter = FakeCrashReporter()
+    private val analytics = mockk<Analytics>(relaxed = true)
 
     private fun TestScope.createRepository(): PlayBillingRepository {
         val factory = object : BillingClientFactory {
             override fun create(listener: PurchasesUpdatedListener): BillingClient = client
         }
-        return PlayBillingRepository(factory, this, crashReporter)
+        return PlayBillingRepository(factory, this, crashReporter, analytics)
     }
 
     /** What the production code asked Play for, captured by [stubProductQuery]. */
@@ -1532,5 +1534,45 @@ class PlayBillingRepositoryTest {
 
         assertEquals(PurchaseFailure.PRODUCT_UNAVAILABLE, failure)
         verify(exactly = 0) { client.launchBillingFlow(any(), any()) }
+    }
+
+    @Test
+    fun `a sheet that opened is reported as a checkout for the chosen plan (issue 130)`() = runTest {
+        every { client.isReady } returns true
+        stubProductQuery(premiumProduct())
+        every { client.launchBillingFlow(any(), any()) } returns okResult()
+
+        createRepository().launchPurchaseFlow(activity, yearlyPlan)
+
+        verify(exactly = 1) { analytics.checkoutBegun(BillingPeriod.YEARLY, trial = true) }
+    }
+
+    @Test
+    fun `a checkout on an offer with no trial says so (issue 130)`() = runTest {
+        every { client.isReady } returns true
+        val paidYearly = offer(
+            basePlanId = "yearly",
+            offerId = null,
+            token = YEARLY_TOKEN,
+            phases = listOf(phase(29_900_000L, "$29.90", "P1Y"))
+        )
+        stubProductQuery(premiumProduct(offers = listOf(paidYearly)))
+        every { client.launchBillingFlow(any(), any()) } returns okResult()
+
+        createRepository().launchPurchaseFlow(activity, plan(BillingPeriod.YEARLY, offerId = null))
+
+        verify(exactly = 1) { analytics.checkoutBegun(BillingPeriod.YEARLY, trial = false) }
+    }
+
+    @Test
+    fun `a sheet Play refused is not reported as a checkout (issue 130)`() = runTest {
+        every { client.isReady } returns true
+        stubProductQuery(premiumProduct())
+        every { client.launchBillingFlow(any(), any()) } returns
+            result(BillingClient.BillingResponseCode.DEVELOPER_ERROR)
+
+        createRepository().launchPurchaseFlow(activity, monthlyPlan)
+
+        verify(exactly = 0) { analytics.checkoutBegun(any(), any()) }
     }
 }
