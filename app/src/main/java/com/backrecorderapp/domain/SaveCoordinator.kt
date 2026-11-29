@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.di.IoDispatcher
 import com.backrecorderapp.diagnostics.CrashReporter
@@ -54,6 +55,7 @@ class SaveCoordinator @Inject constructor(
     private val saveRecordingUseCase: SaveRecordingUseCase,
     private val failureNotifier: SaveFailureNotifier,
     private val crashReporter: CrashReporter,
+    private val analytics: Analytics,
     @ApplicationScope private val applicationScope: CoroutineScope,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
@@ -128,7 +130,10 @@ class SaveCoordinator @Inject constructor(
     private suspend fun runSave(startTime: Long, endTime: Long, outputUri: Uri): SaveOutcome {
         val outcome = try {
             when (val result = saveRecordingUseCase.execute(startTime, endTime, outputUri)) {
-                is SaveResult.Success -> SaveOutcome.Saved
+                is SaveResult.Success -> {
+                    analytics.recordingSaved(durationMs = endTime - startTime)
+                    SaveOutcome.Saved
+                }
                 is SaveResult.UpgradeRequired -> SaveOutcome.UpgradeRequired(result.reason)
                 is SaveResult.Error -> {
                     result.cause?.let { crashReporter.recordNonFatal(it, "save_failed") }

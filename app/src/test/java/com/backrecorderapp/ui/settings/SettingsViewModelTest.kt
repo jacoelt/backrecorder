@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.util.Log
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
+import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.data.billing.BillingPeriod
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.billing.PlanQuery
@@ -67,6 +68,8 @@ private suspend fun ReceiveTurbine<SettingsUiState>.awaitUntil(
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
+
+    private val analytics = mockk<Analytics>(relaxed = true)
 
     private lateinit var appPreferences: AppPreferences
     private lateinit var billingRepository: BillingRepository
@@ -135,7 +138,8 @@ class SettingsViewModelTest {
         subscriptionGate = subscriptionGate,
         cloudSyncManager = cloudSyncManager,
         driveAuthManager = driveAuthManager,
-        complimentaryAccessStore = complimentaryAccessStore
+        complimentaryAccessStore = complimentaryAccessStore,
+        analytics = analytics
     )
 
     @Test
@@ -1358,4 +1362,77 @@ class SettingsViewModelTest {
         assertFalse(viewModel.redeemDialogVisible.value)
         assertNull(viewModel.redeemOutcome.value)
     }
+
+    @Test
+    fun `a chosen upload mode is reported once it is stored (issue 130)`() = runTest {
+        driveAuthorized.value = true
+        cloudUploadMode.value = CloudUploadMode.WIFI_ONLY
+        coEvery { appPreferences.setCloudUploadMode(any()) } answers {
+            cloudUploadMode.value = firstArg()
+        }
+
+        val viewModel = createViewModel()
+        viewModel.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
+        viewModel.setCloudUploadMode(CloudUploadMode.OFF)
+        viewModel.setCloudUploadMode(CloudUploadMode.OFF)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { analytics.uploadModeChanged(CloudUploadMode.ALWAYS_ON) }
+        verify(exactly = 1) { analytics.uploadModeChanged(CloudUploadMode.OFF) }
+    }
+
+    @Test
+    fun `re-choosing the current mode or a refused mode reports nothing (issue 130)`() = runTest {
+        driveAuthorized.value = true
+        cloudUploadMode.value = CloudUploadMode.WIFI_ONLY
+
+        val viewModel = createViewModel()
+        viewModel.setCloudUploadMode(CloudUploadMode.WIFI_ONLY)
+        advanceUntilIdle()
+
+        coEvery { subscriptionGate.checkCloudAccess() } returns
+            GateResult.Blocked(BlockReason.CLOUD_STORAGE_PREMIUM_ONLY)
+        viewModel.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { analytics.uploadModeChanged(any()) }
+    }
+
+    @Test
+    fun `a granted consent result reports Drive connected (issue 130)`() = runTest {
+        coEvery { driveAuthManager.handleAuthorizationResult(any()) } returns
+            DriveAuthManager.AuthorizationOutcome.Authorized
+
+        val viewModel = createViewModel()
+        viewModel.onConsentResult(null)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { analytics.driveConnected() }
+    }
+
+    @Test
+    fun `a connect that needs no consent reports Drive connected (issue 130)`() = runTest {
+        coEvery { driveAuthManager.authorize() } returns
+            DriveAuthManager.AuthorizationOutcome.Authorized
+
+        val viewModel = createViewModel()
+        viewModel.connectDrive()
+        advanceUntilIdle()
+
+        verify(exactly = 1) { analytics.driveConnected() }
+    }
+
+    @Test
+    fun `a refused consent or a restored session never reports Drive connected (issue 130)`() =
+        runTest {
+            coEvery { driveAuthManager.handleAuthorizationResult(any()) } returns
+                DriveAuthManager.AuthorizationOutcome.Failed
+
+            val viewModel = createViewModel()
+            viewModel.onConsentResult(null)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { driveAuthManager.restoreSession() }
+            verify(exactly = 0) { analytics.driveConnected() }
+        }
 }

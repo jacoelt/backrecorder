@@ -15,7 +15,7 @@ if (file("google-services.json").exists()) {
     apply(plugin = libs.plugins.google.services.get().pluginId)
     apply(plugin = libs.plugins.firebase.crashlytics.get().pluginId)
 } else {
-    logger.warn("app/google-services.json not found: building without Firebase, crash reporting is a no-op")
+    logger.warn("app/google-services.json not found: building without Firebase, crash reporting and analytics are no-ops")
 }
 
 // Version lives in version.properties so a release is a reviewable one-line change,
@@ -185,6 +185,7 @@ dependencies {
     // Firebase
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.crashlytics)
+    implementation(libs.firebase.analytics)
 
     // Coroutines
     implementation(libs.coroutines.core)

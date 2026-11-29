@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
@@ -54,6 +55,27 @@
              consent turns it on, including a crash on the very first launch. -->
         <meta-data
             android:name="firebase_crashlytics_collection_enabled"
+            android:value="false" />
+
+        <!-- Analytics is opt-in (#130): collection and every Consent Mode v2 type start denied,
+             and the stored marketing consent grants them at runtime. Advertising-ID collection
+             is deliberately not switched off here: that flag has no runtime override, so it
+             would hold for users who opted in too; ad_storage denied already withholds the ID
+             from everyone else. -->
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_analytics_storage"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_ad_storage"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_ad_user_data"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_ad_personalization_signals"
             android:value="false" />
 
         <meta-data

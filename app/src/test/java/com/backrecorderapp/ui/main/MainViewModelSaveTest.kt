@@ -1,5 +1,6 @@
 package com.backrecorderapp.ui.main
 
+import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
 
 import android.content.ContentResolver
@@ -24,9 +25,14 @@ import com.backrecorderapp.domain.SaveRecordingUseCase
 import com.backrecorderapp.domain.SaveResult
 import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.notification.SaveFailureNotifier
+import com.backrecorderapp.service.RecordingService
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
+import io.mockk.mockkObject
+import io.mockk.Runs
+import io.mockk.unmockkObject
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
@@ -60,6 +66,8 @@ import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelSaveTest {
+
+    private val analytics = mockk<Analytics>(relaxed = true)
 
     private lateinit var context: Context
     private lateinit var contentResolver: ContentResolver
@@ -102,6 +110,7 @@ class MainViewModelSaveTest {
             saveRecordingUseCase,
             failureNotifier,
             NoOpCrashReporter,
+            analytics,
             CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
             UnconfinedTestDispatcher()
         )
@@ -134,7 +143,8 @@ class MainViewModelSaveTest {
         cloudSyncManager,
         savedRecordingUploader,
         billingRepository,
-        subscriptionGate
+        subscriptionGate,
+        analytics
     )
 
     /** A screen the test can leave for good: clearing the store is what runs `onCleared`. */
@@ -634,5 +644,50 @@ class MainViewModelSaveTest {
         advanceUntilIdle()
 
         verify(exactly = 0) { DocumentsContract.deleteDocument(any(), any()) }
+    }
+
+    @Test
+    fun `every successful save is reported with its duration (issue 130)`() = runTest {
+        coEvery { saveRecordingUseCase.execute(any(), any(), any()) } returns SaveResult.Success
+
+        repeat(2) {
+            val claim = saveCoordinator.tryClaim()!!
+            saveCoordinator.save(claim, startTime = 1_000L, endTime = 601_000L, outputUri = mockk())
+            advanceUntilIdle()
+        }
+
+        verify(exactly = 2) { analytics.recordingSaved(600_000L) }
+    }
+
+    @Test
+    fun `a failed or refused save is never reported as saved (issue 130)`() = runTest {
+        coEvery { saveRecordingUseCase.execute(any(), any(), any()) } returnsMany listOf(
+            SaveResult.Error("no data"),
+            SaveResult.UpgradeRequired(BlockReason.SAVE_RANGE_EXCEEDS_FREE_LIMIT)
+        )
+
+        repeat(2) {
+            val claim = saveCoordinator.tryClaim()!!
+            saveCoordinator.save(claim, startTime = 0L, endTime = 60_000L, outputUri = mockk())
+            advanceUntilIdle()
+        }
+
+        verify(exactly = 0) { analytics.recordingSaved(any()) }
+    }
+
+    @Test
+    fun `starting a recording from the screen is reported (issue 130)`() = runTest {
+        mockkObject(RecordingService.Companion)
+        try {
+            every { RecordingService.start(any()) } just Runs
+
+            buildViewModel().toggleRecording()
+            advanceUntilIdle()
+
+            verify(exactly = 1) { RecordingService.start(context) }
+            verify(exactly = 1) { analytics.recordingStarted() }
+        } finally {
+            unmockkObject(RecordingService.Companion)
+        }
     }
 }

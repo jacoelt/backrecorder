@@ -86,6 +86,9 @@ play-services-auth = { group = "com.google.android.gms", name = "play-services-a
 # Firebase
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebase-bom" }
 firebase-crashlytics = { group = "com.google.firebase", name = "firebase-crashlytics" }
+# Held below the BoM's 24.x, whose measurement jars carry Kotlin 2.4 metadata that the 2.2 compiler
+# here cannot read. Lift the pin together with the Kotlin upgrade.
+firebase-analytics = { group = "com.google.firebase", name = "firebase-analytics", version = { strictly = "23.0.0" } }
 
 # Coroutines
 coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
