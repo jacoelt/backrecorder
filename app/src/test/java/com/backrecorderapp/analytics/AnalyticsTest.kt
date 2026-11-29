@@ -10,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -102,10 +103,13 @@ class AnalyticsTest {
     @Test
     fun `an unreadable preferences file costs the event, never the caller`() {
         coEvery { preferences.claimMilestone(any()) } throws IOException("corrupt")
+        val escaped = mutableListOf<Throwable>()
+        val scope = CoroutineScope(UnconfinedTestDispatcher() + CoroutineExceptionHandler { _, e -> escaped += e })
 
-        analytics.recordingStarted()
+        Analytics(tracker, preferences, networkTypeReader, scope).recordingStarted()
 
         assertTrue(tracker.events.isEmpty())
+        assertTrue(escaped.isEmpty())
     }
 
     @Test

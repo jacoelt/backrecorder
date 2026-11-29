@@ -61,6 +61,15 @@ class AnalyticsUserPropertiesTest {
     }
 
     @Test
+    fun `premium reports a resolved free plan and follows a later change either way`() {
+        resolved.value = true
+        status.value = SubscriptionStatus.ACTIVE
+        status.value = SubscriptionStatus.FREE
+
+        assertEquals(listOf("false", "true", "false"), valuesOf(UserProperty.PREMIUM))
+    }
+
+    @Test
     fun `complimentary access counts as premium`() {
         complimentary.value = true
         resolved.value = true

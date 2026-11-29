@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
@@ -85,10 +87,14 @@ class AnalyticsConsentGateTest {
             override fun setCollectionEnabled(enabled: Boolean) = throw IllegalStateException()
         }
 
+        val escaped = mutableListOf<Throwable>()
+
         AnalyticsConsentGate(
             repositoryOver(MutableStateFlow(true)),
             throwing,
-            CoroutineScope(UnconfinedTestDispatcher())
+            CoroutineScope(UnconfinedTestDispatcher() + CoroutineExceptionHandler { _, e -> escaped += e })
         ).start()
+
+        assertTrue(escaped.isEmpty())
     }
 }
