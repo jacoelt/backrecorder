@@ -49,7 +49,11 @@ class AppPreferences @Inject constructor(
         private const val KEEP_ALIVE_TIP_DONE = "done"
     }
 
-    /** The one-time keep-alive tip (#161): raised by the first recording start, until answered. */
+    /**
+     * The one-time keep-alive tip (#161): raised by the first recording start, until answered.
+     * Stored as absent / due / done rather than a boolean: absent and done must stay distinct, or
+     * [raiseKeepAliveTipOnce] would re-raise an answered tip on the next start.
+     */
     val keepAliveTipVisible: Flow<Boolean> = context.dataStore.data
         .map { it[KEY_KEEP_ALIVE_TIP] == KEEP_ALIVE_TIP_DUE }
 
