@@ -27,6 +27,11 @@ class DeviceVendorTest {
     }
 
     @Test
+    fun manufacturerWinsOverBrandWhenBothAreKnown() {
+        assertEquals(DeviceVendor.XIAOMI, DeviceVendor.from("Xiaomi", "vivo"))
+    }
+
+    @Test
     fun unknownOrMissingManufacturerFallsBackToGeneric() {
         assertEquals(DeviceVendor.GENERIC, DeviceVendor.from("Google", "google"))
         assertEquals(DeviceVendor.GENERIC, DeviceVendor.from(null, null))
