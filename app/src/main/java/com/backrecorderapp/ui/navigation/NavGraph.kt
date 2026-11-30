@@ -18,6 +18,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.backrecorderapp.ui.disclaimer.DisclaimerScreen
 import com.backrecorderapp.ui.disclaimer.DisclaimerViewModel
+import com.backrecorderapp.ui.keepalive.KeepAliveScreen
 import com.backrecorderapp.ui.main.MainScreen
 import com.backrecorderapp.ui.privacy.PrivacyConsentScreen
 import com.backrecorderapp.ui.settings.SettingsScreen
@@ -28,6 +29,7 @@ object Routes {
     const val PRIVACY_CONSENT = "privacy_consent"
     const val MAIN = "main"
     const val SETTINGS = "settings"
+    const val KEEP_ALIVE = "keep_alive"
 }
 
 @Composable
@@ -100,6 +102,9 @@ fun NavGraph() {
             MainScreen(
                 onNavigateToSettings = {
                     navController.navigate(Routes.SETTINGS)
+                },
+                onOpenKeepAliveGuide = {
+                    navController.navigate(Routes.KEEP_ALIVE)
                 }
             )
         }
@@ -109,8 +114,15 @@ fun NavGraph() {
                 onNavigateBack = { navController.popBackStack() },
                 onShowDisclaimer = {
                     navController.navigate(Routes.DISCLAIMER_REVIEW)
+                },
+                onOpenKeepAliveGuide = {
+                    navController.navigate(Routes.KEEP_ALIVE)
                 }
             )
+        }
+
+        composable(Routes.KEEP_ALIVE) {
+            KeepAliveScreen(onNavigateBack = { navController.popBackStack() })
         }
     }
 }

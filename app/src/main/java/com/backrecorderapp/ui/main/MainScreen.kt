@@ -78,6 +78,7 @@ import com.backrecorderapp.util.messageRes
 @Composable
 fun MainScreen(
     onNavigateToSettings: () -> Unit,
+    onOpenKeepAliveGuide: () -> Unit,
     viewModel: MainViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -319,6 +320,19 @@ fun MainScreen(
                 )
             }
 
+            // A card rather than a dialog: it arrives with the first recording start, and a modal
+            // over the screen would stand between the user and the Stop button they just saw.
+            if (state.showKeepAliveTip) {
+                Spacer(modifier = Modifier.height(16.dp))
+                KeepAliveTipCard(
+                    onOpen = {
+                        viewModel.answerKeepAliveTip()
+                        onOpenKeepAliveGuide()
+                    },
+                    onDismiss = { viewModel.answerKeepAliveTip() }
+                )
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
 
             // Waveform
@@ -419,6 +433,39 @@ fun MainScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun KeepAliveTipCard(onOpen: () -> Unit, onDismiss: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = stringResource(R.string.keep_alive_tip_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.keep_alive_tip_text),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.dismiss))
+                }
+                TextButton(onClick = onOpen) {
+                    Text(stringResource(R.string.keep_alive_tip_open))
+                }
+            }
+        }
     }
 }
 
