@@ -23,11 +23,14 @@ class ScrubbingUncaughtExceptionHandler(
     }
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
-        // A throw out of here would replace the crash being reported with one about the scrubber,
-        // and falling back to the original would send the message unscrubbed; the type and stack
-        // are all that is safe to keep.
+        // The delegate must always run, or the crash goes unreported and the platform never kills
+        // the process. Never fall back to the raw throwable, which would send its message
+        // unscrubbed: the type and stack are all that is safe to keep, and if even building that
+        // fails (an OOM, typically), the fallback's own failure carries no user text.
         val reported = runCatching { CrashReportSanitizer.sanitize(throwable) }.getOrElse {
-            ScrubbedException(throwable.javaClass.name, null).apply { stackTrace = throwable.stackTrace }
+            runCatching {
+                ScrubbedException(throwable.javaClass.name, null).apply { stackTrace = throwable.stackTrace }
+            }.getOrElse { it }
         }
         delegate.uncaughtException(thread, reported)
     }
