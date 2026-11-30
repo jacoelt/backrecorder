@@ -4,6 +4,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,6 +61,15 @@ class ScrubbingUncaughtExceptionHandlerTest {
         Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), crash)
 
         assertSame(crash, crashlytics.received.single())
+    }
+
+    @Test
+    fun `with no default handler there is nothing to wrap`() {
+        Thread.setDefaultUncaughtExceptionHandler(null)
+
+        ScrubbingUncaughtExceptionHandler.install()
+
+        assertNull(Thread.getDefaultUncaughtExceptionHandler())
     }
 
     @Test
