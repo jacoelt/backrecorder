@@ -104,7 +104,7 @@ fun NavGraph() {
                     navController.navigate(Routes.SETTINGS)
                 },
                 onOpenKeepAliveGuide = {
-                    navController.navigate(Routes.KEEP_ALIVE)
+                    navController.navigate(Routes.KEEP_ALIVE) { launchSingleTop = true }
                 }
             )
         }
@@ -116,7 +116,7 @@ fun NavGraph() {
                     navController.navigate(Routes.DISCLAIMER_REVIEW)
                 },
                 onOpenKeepAliveGuide = {
-                    navController.navigate(Routes.KEEP_ALIVE)
+                    navController.navigate(Routes.KEEP_ALIVE) { launchSingleTop = true }
                 }
             )
         }
