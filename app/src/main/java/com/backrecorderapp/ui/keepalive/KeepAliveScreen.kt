@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -198,10 +199,19 @@ private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
 private fun openSettings(context: Context, candidates: List<SettingsTarget>) {
     val opened = openFirstAvailable(
         candidates,
-        canResolve = { context.packageManager.resolveActivity(it.toIntent(context), 0) != null },
+        canResolve = { isSystemActivity(context, it.toIntent(context)) },
         launch = { target -> tryStart(context, target.toIntent(context)) }
     )
     if (opened == null) Log.w(TAG, "No settings screen could be opened")
+}
+
+/**
+ * Several vendor packages are absent on most phones of that vendor, so a sideloaded app could
+ * claim the name; the guide must not present its screen as the system settings it points users to.
+ */
+private fun isSystemActivity(context: Context, intent: Intent): Boolean {
+    val app = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.applicationInfo
+    return app != null && (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 }
 
 private fun openUrl(context: Context, url: String) {
