@@ -11,6 +11,21 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- The vendor settings screens the keep-alive guide deep-links to (#161). Without these,
+         package visibility on Android 11+ makes resolveActivity answer null for every one of them
+         and the guide always falls back to the app-details page. Keep in sync with DeviceVendor. -->
+    <queries>
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.oneplus.security" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
+    </queries>
+
     <application
         android:name=".BackRecorderApp"
         android:allowBackup="true"

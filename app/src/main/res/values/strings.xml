@@ -130,4 +130,51 @@
     <!-- Save -->
     <string name="save_failed_title">Recording Not Saved</string>
     <string name="save_failed_text">A recording could not be saved. Open Back Recorder to try again.</string>
+
+    <!-- Keeping the recording alive in the background (#161) -->
+    <string name="back">Back</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="settings_keep_alive">Keep recording in the background</string>
+    <string name="settings_keep_alive_desc">Stop your phone from closing Back Recorder while it records</string>
+    <string name="keep_alive_title">Keep recording in the background</string>
+    <string name="keep_alive_intro">Back Recorder keeps recording while your screen is off, but Android and many phone makers close background apps to save battery. If that happens, your recording stops without warning and you only notice a gap later. These settings stop it.</string>
+    <string name="keep_alive_battery_heading">Battery optimization</string>
+    <string name="keep_alive_battery_exempt">Back Recorder is not battery-optimized.</string>
+    <string name="keep_alive_battery_optimized">Back Recorder is battery-optimized, so Android may pause or close it.</string>
+    <string name="keep_alive_battery_how">On the next screen, show all apps, choose Back Recorder and select \"Don\'t optimize\" (or \"Unrestricted\").</string>
+    <string name="keep_alive_battery_open">Open battery settings</string>
+    <string name="keep_alive_vendor_heading">On your %1$s phone</string>
+    <string name="keep_alive_vendor_manual">Your phone does not let apps read these settings, so check each one yourself. Menu names vary between versions.</string>
+    <string name="keep_alive_open_vendor_settings">Open phone settings</string>
+    <string name="keep_alive_open_app_settings">Open app settings</string>
+    <string name="keep_alive_more_detail">More detail for your phone on dontkillmyapp.com</string>
+    <string name="keep_alive_tip_title">Keep recording in the background</string>
+    <string name="keep_alive_tip_text">Some phones close background apps to save battery, which would stop your recording. It takes a minute to prevent.</string>
+    <string name="keep_alive_tip_open">Show me how</string>
+
+    <string name="keep_alive_vendor_xiaomi">Xiaomi</string>
+    <string name="keep_alive_vendor_samsung">Samsung</string>
+    <string name="keep_alive_vendor_huawei">Huawei or Honor</string>
+    <string name="keep_alive_vendor_oneplus">OnePlus</string>
+    <string name="keep_alive_vendor_oppo">Oppo or Realme</string>
+    <string name="keep_alive_vendor_vivo">Vivo</string>
+    <string name="keep_alive_vendor_generic">Android</string>
+
+    <string name="keep_alive_step_lock_recents">Open the recent apps view, long-press Back Recorder (or swipe down on it) and lock it, so clearing recent apps does not close it.</string>
+    <string name="keep_alive_xiaomi_step_autostart">In Settings › Apps › Manage apps › Back Recorder, turn on Autostart.</string>
+    <string name="keep_alive_xiaomi_step_battery">On the same page, open Battery saver and choose No restrictions.</string>
+    <string name="keep_alive_samsung_step_never_sleeping">In Settings › Battery (or Device care › Battery) › Background usage limits, remove Back Recorder from Sleeping apps and Deep sleeping apps, and add it to Never sleeping apps.</string>
+    <string name="keep_alive_samsung_step_unused_apps">On the same screen, turn off Put unused apps to sleep.</string>
+    <string name="keep_alive_samsung_step_unrestricted">In Settings › Apps › Back Recorder › Battery, choose Unrestricted.</string>
+    <string name="keep_alive_huawei_step_app_launch">In Settings › Battery › App launch, find Back Recorder, turn off Manage automatically, and allow Auto-launch, Secondary launch and Run in background.</string>
+    <string name="keep_alive_huawei_step_power_monitor">In Settings › Battery, turn off any option that closes power-intensive apps in the background.</string>
+    <string name="keep_alive_oneplus_step_battery">In Settings › Battery › Battery optimization, set Back Recorder to Don\'t optimize.</string>
+    <string name="keep_alive_oneplus_step_background">In Settings › Apps › Back Recorder › Battery usage, allow background activity and auto-launch where shown.</string>
+    <string name="keep_alive_oppo_step_background">In Settings › Apps › App management › Back Recorder › Battery usage, allow background activity.</string>
+    <string name="keep_alive_oppo_step_auto_launch">On the same screen, allow auto launch.</string>
+    <string name="keep_alive_vivo_step_background_power">In Settings › Battery › Background power consumption management, set Back Recorder to Allow.</string>
+    <string name="keep_alive_vivo_step_autostart">In i Manager (or Settings › Apps) › Autostart, allow Back Recorder.</string>
+    <string name="keep_alive_generic_step_unrestricted">In Settings › Apps › Back Recorder › Battery, choose Unrestricted, or turn battery optimization off.</string>
+    <string name="keep_alive_generic_step_vendor_lists">If your phone has an auto-start, app launch or background activity list, allow Back Recorder there.</string>
+    <string name="keep_alive_generic_step_cleaners">Avoid task-killer or cleaner apps, and do not close Back Recorder from recent apps while it records.</string>
 </resources>

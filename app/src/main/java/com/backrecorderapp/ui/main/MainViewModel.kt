@@ -69,7 +69,8 @@ data class MainUiState(
     val errorMessage: String? = null,
     val successMessage: String? = null,
     val recoveryMessage: String? = null,
-    val cloudUploadError: UploadError? = null
+    val cloudUploadError: UploadError? = null,
+    val showKeepAliveTip: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -92,7 +93,8 @@ data class MainUiState(
             errorMessage == other.errorMessage &&
             successMessage == other.successMessage &&
             recoveryMessage == other.recoveryMessage &&
-            cloudUploadError == other.cloudUploadError
+            cloudUploadError == other.cloudUploadError &&
+            showKeepAliveTip == other.showKeepAliveTip
     }
 
     override fun hashCode(): Int {
@@ -115,6 +117,7 @@ data class MainUiState(
         result = 31 * result + (successMessage?.hashCode() ?: 0)
         result = 31 * result + (recoveryMessage?.hashCode() ?: 0)
         result = 31 * result + (cloudUploadError?.hashCode() ?: 0)
+        result = 31 * result + showKeepAliveTip.hashCode()
         return result
     }
 }
@@ -187,6 +190,7 @@ class MainViewModel @Inject constructor(
     init {
         observeSegments()
         observeRecoveryMessages()
+        observeKeepAliveTip()
         observeCloudUploadFailures()
         observeSave()
     }
@@ -260,6 +264,19 @@ class MainViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(recoveryMessage = message)
             }
         }
+    }
+
+    private fun observeKeepAliveTip() {
+        viewModelScope.launch {
+            appPreferences.keepAliveTipVisible.collect { visible ->
+                _uiState.value = _uiState.value.copy(showKeepAliveTip = visible)
+            }
+        }
+    }
+
+    /** Opening the guide and dismissing the tip both answer it: it is offered once. */
+    fun answerKeepAliveTip() {
+        viewModelScope.launch { appPreferences.setKeepAliveTipAnswered() }
     }
 
     /**
@@ -351,6 +368,7 @@ class MainViewModel @Inject constructor(
                 appPreferences.setWasRecordingBeforeShutdown(true)
                 RecordingService.start(context)
                 analytics.recordingStarted()
+                appPreferences.raiseKeepAliveTipOnce()
             }
         }
     }

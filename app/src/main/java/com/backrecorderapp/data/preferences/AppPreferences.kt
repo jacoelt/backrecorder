@@ -44,6 +44,27 @@ class AppPreferences @Inject constructor(
         private val KEY_PRIVACY_CHOICES_MADE = booleanPreferencesKey("privacy_choices_made")
         private val KEY_DIAGNOSTICS_CONSENT = booleanPreferencesKey("diagnostics_consent")
         private val KEY_MARKETING_CONSENT = booleanPreferencesKey("marketing_consent")
+        private val KEY_KEEP_ALIVE_TIP = stringPreferencesKey("keep_alive_tip")
+        private const val KEEP_ALIVE_TIP_DUE = "due"
+        private const val KEEP_ALIVE_TIP_DONE = "done"
+    }
+
+    /**
+     * The one-time keep-alive tip (#161): raised by the first recording start, until answered.
+     * Stored as absent / due / done rather than a boolean: absent and done must stay distinct, or
+     * [raiseKeepAliveTipOnce] would re-raise an answered tip on the next start.
+     */
+    val keepAliveTipVisible: Flow<Boolean> = context.dataStore.data
+        .map { it[KEY_KEEP_ALIVE_TIP] == KEEP_ALIVE_TIP_DUE }
+
+    suspend fun raiseKeepAliveTipOnce() {
+        context.dataStore.edit {
+            if (it[KEY_KEEP_ALIVE_TIP] == null) it[KEY_KEEP_ALIVE_TIP] = KEEP_ALIVE_TIP_DUE
+        }
+    }
+
+    suspend fun setKeepAliveTipAnswered() {
+        context.dataStore.edit { it[KEY_KEEP_ALIVE_TIP] = KEEP_ALIVE_TIP_DONE }
     }
 
     val disclaimerAccepted: Flow<Boolean> = context.dataStore.data
