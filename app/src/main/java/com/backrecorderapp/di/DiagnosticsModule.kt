@@ -4,6 +4,7 @@ import android.content.Context
 import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.diagnostics.CrashlyticsCrashReporter
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
+import com.backrecorderapp.diagnostics.ScrubbingUncaughtExceptionHandler
 import com.google.firebase.FirebaseApp
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.Module
@@ -31,6 +32,10 @@ object DiagnosticsModule {
         if (FirebaseApp.getApps(context).isEmpty()) {
             NoOpCrashReporter
         } else {
-            CrashlyticsCrashReporter(FirebaseCrashlytics.getInstance())
+            // getInstance() returning means Crashlytics' own handler is installed, so the wrapper
+            // goes on top of it rather than under it.
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            ScrubbingUncaughtExceptionHandler.install()
+            CrashlyticsCrashReporter(crashlytics)
         }
 }
