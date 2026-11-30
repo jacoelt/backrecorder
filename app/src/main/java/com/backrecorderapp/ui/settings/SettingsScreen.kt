@@ -76,6 +76,7 @@ const val REDEEM_CODE_FIELD_TEST_TAG = "redeem_code_field"
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onShowDisclaimer: () -> Unit,
+    onOpenKeepAliveGuide: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
     privacyViewModel: PrivacyViewModel = hiltViewModel()
 ) {
@@ -269,6 +270,27 @@ fun SettingsScreen(
             )
 
             Spacer(modifier = Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenKeepAliveGuide() }
+                    .padding(vertical = 12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_keep_alive),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.settings_keep_alive_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider()
             Spacer(modifier = Modifier.height(16.dp))
 

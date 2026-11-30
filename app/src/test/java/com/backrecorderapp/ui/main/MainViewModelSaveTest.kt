@@ -690,4 +690,44 @@ class MainViewModelSaveTest {
             unmockkObject(RecordingService.Companion)
         }
     }
+
+    @Test
+    fun `starting a recording raises the keep-alive tip (issue 161)`() = runTest {
+        mockkObject(RecordingService.Companion)
+        try {
+            every { RecordingService.start(any()) } just Runs
+
+            buildViewModel().toggleRecording()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { appPreferences.raiseKeepAliveTipOnce() }
+        } finally {
+            unmockkObject(RecordingService.Companion)
+        }
+    }
+
+    @Test
+    fun `the keep-alive tip follows its stored state (issue 161)`() = runTest {
+        val visible = MutableStateFlow(false)
+        every { appPreferences.keepAliveTipVisible } returns visible
+        val viewModel = buildViewModel()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.showKeepAliveTip)
+
+        visible.value = true
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showKeepAliveTip)
+
+        visible.value = false
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.showKeepAliveTip)
+    }
+
+    @Test
+    fun `answering the keep-alive tip stores the answer (issue 161)`() = runTest {
+        buildViewModel().answerKeepAliveTip()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { appPreferences.setKeepAliveTipAnswered() }
+    }
 }
