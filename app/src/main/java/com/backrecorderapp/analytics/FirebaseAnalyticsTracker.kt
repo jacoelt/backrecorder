@@ -8,9 +8,11 @@ import com.google.firebase.analytics.FirebaseAnalytics.ConsentType
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Consent drives Google Consent Mode v2 and collection together, all four types as one choice:
- * the app asks a single *marketing measurement* question, and Google Ads requires the two ad
- * types for EEA and UK traffic. The manifest denies everything until the first read lands.
+ * Consent drives collection and three Consent Mode v2 types as one choice: the app asks a single
+ * *marketing measurement* question, and Google Ads requires `ad_storage` and `ad_user_data` for
+ * EEA and UK attribution. `ad_personalization` is denied in every state (#155): the app shows no
+ * ads and runs no remarketing, and the consent text describes neither. The manifest denies
+ * everything until the first read lands.
  *
  * Events are dropped while consent is off rather than handed to the SDK. User properties are
  * cached and re-applied on every enable: their follower sends each value once, the SDK may ignore
@@ -41,7 +43,7 @@ class FirebaseAnalyticsTracker(
                 ConsentType.ANALYTICS_STORAGE to status,
                 ConsentType.AD_STORAGE to status,
                 ConsentType.AD_USER_DATA to status,
-                ConsentType.AD_PERSONALIZATION to status
+                ConsentType.AD_PERSONALIZATION to ConsentStatus.DENIED
             )
         )
         analytics.setAnalyticsCollectionEnabled(enabled)

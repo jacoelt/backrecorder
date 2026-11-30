@@ -72,11 +72,12 @@
             android:name="firebase_crashlytics_collection_enabled"
             android:value="false" />
 
-        <!-- Analytics is opt-in (#130): collection and every Consent Mode v2 type start denied,
-             and the stored marketing consent grants them at runtime. Advertising-ID collection
-             is deliberately not switched off here: that flag has no runtime override, so it
-             would hold for users who opted in too; ad_storage denied already withholds the ID
-             from everyone else. -->
+        <!-- Analytics is opt-in (#130): collection and every Consent Mode v2 type start denied;
+             the stored marketing consent grants collection, analytics_storage, ad_storage and
+             ad_user_data at runtime, and ad_personalization stays denied for everyone (#155).
+             Advertising-ID collection is deliberately not switched off here: that flag has no
+             runtime override, so it would hold for users who opted in too; ad_storage denied
+             already withholds the ID from everyone else. -->
         <meta-data
             android:name="firebase_analytics_collection_enabled"
             android:value="false" />
