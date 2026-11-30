@@ -24,12 +24,14 @@ class FirebaseAnalyticsTrackerTest {
     private val analytics = mockk<FirebaseAnalytics>(relaxed = true)
     private val tracker = FirebaseAnalyticsTracker(analytics)
 
-    private val allTypes = listOf(
+    private val choiceDrivenTypes = listOf(
         ConsentType.ANALYTICS_STORAGE,
         ConsentType.AD_STORAGE,
-        ConsentType.AD_USER_DATA,
-        ConsentType.AD_PERSONALIZATION
+        ConsentType.AD_USER_DATA
     )
+
+    private fun consentFor(status: ConsentStatus) =
+        choiceDrivenTypes.associateWith { status } + (ConsentType.AD_PERSONALIZATION to ConsentStatus.DENIED)
 
     @Before
     fun setup() {
@@ -53,10 +55,10 @@ class FirebaseAnalyticsTrackerTest {
     }
 
     @Test
-    fun `consent grants every consent-mode type and turns collection on`() {
+    fun `consent grants storage and ad user data, never ad personalization, and turns collection on`() {
         tracker.setCollectionEnabled(true)
 
-        verify { analytics.setConsent(allTypes.associateWith { ConsentStatus.GRANTED }) }
+        verify { analytics.setConsent(consentFor(ConsentStatus.GRANTED)) }
         verify { analytics.setAnalyticsCollectionEnabled(true) }
 
         tracker.log(AnalyticsEvent.RecordingStarted(first = true))
@@ -67,7 +69,7 @@ class FirebaseAnalyticsTrackerTest {
     fun `denied consent denies every type and keeps the install's data`() {
         tracker.setCollectionEnabled(false)
 
-        verify { analytics.setConsent(allTypes.associateWith { ConsentStatus.DENIED }) }
+        verify { analytics.setConsent(consentFor(ConsentStatus.DENIED)) }
         verify { analytics.setAnalyticsCollectionEnabled(false) }
         verify(exactly = 0) { analytics.resetAnalyticsData() }
     }
@@ -83,6 +85,20 @@ class FirebaseAnalyticsTrackerTest {
         }
         tracker.log(AnalyticsEvent.DriveConnected(first = true))
         verify(exactly = 0) { analytics.logEvent(any(), any()) }
+    }
+
+    @Test
+    fun `ad personalization stays denied across every consent transition`() {
+        tracker.setCollectionEnabled(true)
+        tracker.setCollectionEnabled(false)
+        tracker.setCollectionEnabled(true)
+
+        verify(exactly = 3) {
+            analytics.setConsent(match { it[ConsentType.AD_PERSONALIZATION] == ConsentStatus.DENIED })
+        }
+        verify(exactly = 0) {
+            analytics.setConsent(match { it[ConsentType.AD_PERSONALIZATION] != ConsentStatus.DENIED })
+        }
     }
 
     @Test
