@@ -1,5 +1,8 @@
 package com.backrecorderapp.diagnostics
 
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +35,22 @@ class ScrubbingUncaughtExceptionHandlerTest {
     @After
     fun tearDown() {
         Thread.setDefaultUncaughtExceptionHandler(original)
+        unmockkObject(CrashReportSanitizer)
+    }
+
+    @Test
+    fun `a sanitizer that fails reports only the type and stack, never the raw message`() {
+        mockkObject(CrashReportSanitizer)
+        every { CrashReportSanitizer.sanitize(any()) } throws StackOverflowError()
+        ScrubbingUncaughtExceptionHandler.install()
+        val crash = FileNotFoundException("/storage/emulated/0/Meeting with Bob.m4a")
+
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), crash)
+
+        val reported = crashlytics.received.single()
+        assertTrue(reported is ScrubbedException)
+        assertEquals(FileNotFoundException::class.java.name, reported.message)
+        assertEquals(crash.stackTrace.toList(), reported.stackTrace.toList())
     }
 
     @Test
