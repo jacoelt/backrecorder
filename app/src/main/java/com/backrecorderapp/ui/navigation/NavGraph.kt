@@ -104,6 +104,8 @@ fun NavGraph() {
                     navController.navigate(Routes.SETTINGS)
                 },
                 onOpenKeepAliveGuide = {
+                    // The tip card and the Settings row stay tappable until this lands; without
+                    // singleTop a double tap stacks two guides and Back opens the second copy.
                     navController.navigate(Routes.KEEP_ALIVE) { launchSingleTop = true }
                 }
             )
