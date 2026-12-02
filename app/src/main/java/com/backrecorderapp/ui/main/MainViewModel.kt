@@ -23,6 +23,8 @@ import com.backrecorderapp.data.billing.PlanQuery
 import com.backrecorderapp.data.billing.PurchaseFailure
 import com.backrecorderapp.data.billing.SubscriptionPlan
 import com.backrecorderapp.data.billing.SubscriptionPlans
+import com.backrecorderapp.service.LiveSegmentWaveform
+import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -133,7 +136,8 @@ class MainViewModel @Inject constructor(
     private val savedRecordingUploader: SavedRecordingUploader,
     private val billingRepository: BillingRepository,
     private val subscriptionGate: SubscriptionGate,
-    private val analytics: Analytics
+    private val analytics: Analytics,
+    private val liveWaveform: LiveWaveform
 ) : ViewModel() {
 
     /**
@@ -226,32 +230,45 @@ class MainViewModel @Inject constructor(
 
     private fun observeSegments() {
         viewModelScope.launch {
+            // Files are read once per segment emission, not on every live tick: a full buffer is
+            // ~1440 of them, and the live waveform publishes five times a second.
+            val segmentsWithWaveforms = segmentManager.getAllSegments().map { segments ->
+                segments to segments.map { waveformRepository.loadAmplitudes(File(it.waveformPath)) }
+            }
             combine(
-                segmentManager.getAllSegments(),
-                RecordingService.isRunning
-            ) { segments, isRecording ->
-                Pair(segments, isRecording)
-            }.collect { (segments, isRecording) ->
+                segmentsWithWaveforms,
+                RecordingService.isRunning,
+                liveWaveform.current
+            ) { (segments, fileWaveforms), isRecording, live ->
+                Triple(segments, isRecording, assembleWaveform(segments, fileWaveforms, live))
+            }.collect { (segments, isRecording, waveformData) ->
                 val now = System.currentTimeMillis()
-                val waveformData = loadWaveformData(segments)
                 val bufferStart = segments.minOfOrNull { it.startTime } ?: now
                 val bufferEnd = segments.maxOfOrNull { it.endTime.takeIf { e -> e > 0 } ?: now } ?: now
+                val previous = _uiState.value
+                // The right edge now moves with every live tick rather than once a minute, so a
+                // selection ending on it has to move along with it — or the save, which reads an
+                // end at the edge as "up to now", would stop doing so a fifth of a second after the
+                // user put it there.
+                val selectionFollowsLiveEdge = previous.isRecording && isRecording &&
+                    previous.selectionEndTime != 0L &&
+                    previous.selectionEndTime >= previous.bufferEndTime
 
-                _uiState.value = _uiState.value.copy(
+                _uiState.value = previous.copy(
                     isRecording = isRecording,
                     segments = segments,
                     waveformData = waveformData,
                     bufferStartTime = bufferStart,
                     bufferEndTime = bufferEnd,
-                    selectionStartTime = if (_uiState.value.selectionStartTime == 0L) {
+                    selectionStartTime = if (previous.selectionStartTime == 0L) {
                         (bufferEnd - 5 * 60 * 1000).coerceAtLeast(bufferStart)
                     } else {
-                        _uiState.value.selectionStartTime
+                        previous.selectionStartTime
                     },
-                    selectionEndTime = if (_uiState.value.selectionEndTime == 0L) {
-                        bufferEnd
-                    } else {
-                        _uiState.value.selectionEndTime
+                    selectionEndTime = when {
+                        previous.selectionEndTime == 0L -> bufferEnd
+                        selectionFollowsLiveEdge -> maxOf(previous.selectionEndTime, bufferEnd)
+                        else -> previous.selectionEndTime
                     }
                 )
             }
@@ -297,14 +314,26 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    private fun loadWaveformData(segments: List<SegmentEntity>): FloatArray {
-        val allAmplitudes = mutableListOf<Float>()
-        for (segment in segments) {
-            val file = File(segment.waveformPath)
-            val amplitudes = waveformRepository.loadAmplitudes(file)
-            allAmplitudes.addAll(amplitudes.toList())
+    /**
+     * The open segment has no waveform file until it is rotated or closed, so its live amplitudes
+     * stand in for that file — substituted by id, never appended, so a rotation cannot count the
+     * same minute twice (#173).
+     */
+    private fun assembleWaveform(
+        segments: List<SegmentEntity>,
+        fileWaveforms: List<FloatArray>,
+        live: LiveSegmentWaveform?
+    ): FloatArray {
+        val parts = segments.mapIndexed { index, segment ->
+            if (segment.id == live?.segmentId) live.amplitudes else fileWaveforms[index]
         }
-        return allAmplitudes.toFloatArray()
+        val result = FloatArray(parts.sumOf { it.size })
+        var offset = 0
+        for (part in parts) {
+            part.copyInto(result, offset)
+            offset += part.size
+        }
+        return result
     }
 
     fun updateSelectionStart(fraction: Float) {
@@ -338,7 +367,7 @@ class MainViewModel @Inject constructor(
 
         // Presets select an exact duration — no minute-snapping (that's for drag
         // handles only). When recording is active, use current wall-clock time
-        // instead of stale bufferEndTime (which only updates on segment rotation).
+        // rather than bufferEndTime, which trails it by up to one live waveform tick.
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
         val start = (end - durationMs).coerceAtLeast(state.bufferStartTime)
 
@@ -468,7 +497,7 @@ class MainViewModel @Inject constructor(
 
         // When recording is active and the selection end is at the buffer edge,
         // snap to current wall-clock time so the in-progress segment is included.
-        // bufferEndTime is stale between segment rotations (~60 s); without this
+        // bufferEndTime trails the clock by up to one live waveform tick; without this
         // the most recent audio would be silently excluded.
         val endTime = if (state.isRecording && state.selectionEndTime >= state.bufferEndTime) {
             System.currentTimeMillis()

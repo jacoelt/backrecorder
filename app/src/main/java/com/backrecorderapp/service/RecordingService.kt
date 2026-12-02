@@ -115,6 +115,7 @@ class RecordingService : Service() {
     @Inject lateinit var appPreferences: AppPreferences
     @Inject lateinit var audioRecorderFactory: AudioRecorderFactory
     @Inject lateinit var crashReporter: CrashReporter
+    @Inject lateinit var liveWaveform: LiveWaveform
 
     /**
      * Where the open segment is closed from when the service stops (#62).
@@ -143,6 +144,13 @@ class RecordingService : Service() {
     /** Always reached through [withAmplitudeBuffer]; never touched directly. */
     private val amplitudeBuffer = mutableListOf<Float>()
     private val amplitudeBufferLock = Any()
+
+    /**
+     * The segment [amplitudeBuffer] belongs to, as published to [liveWaveform] (#173). Guarded by
+     * the buffer's lock, so a sample added by an amplitude coroutine that `onDestroy` could only
+     * cancel, not join, is never published under a segment that has already been closed.
+     */
+    private var liveSegmentId: String? = null
 
     private var amplitudeJob: Job? = null
     private var rotationJob: Job? = null
@@ -377,7 +385,11 @@ class RecordingService : Service() {
             // the other's file.
             currentSegment = segment
             currentWaveformFile = newSegment.waveformFile
-            withAmplitudeBuffer { it.clear() }
+            withAmplitudeBuffer { buffer ->
+                buffer.clear()
+                liveSegmentId = segment.id
+                liveWaveform.publish(segment.id, buffer)
+            }
 
             val recorder = audioRecorderFactory.create()
             recorder.start(newSegment.audioFile)
@@ -442,6 +454,7 @@ class RecordingService : Service() {
                 // let it grow for hours (#48).
                 withAmplitudeBuffer { buffer ->
                     if (buffer.size < MAX_AMPLITUDE_SAMPLES) buffer.add(amplitude)
+                    liveSegmentId?.let { liveWaveform.publish(it, buffer) }
                 }
             }
         }
@@ -585,6 +598,7 @@ class RecordingService : Service() {
         currentWaveformFile = null
 
         val amplitudes = withAmplitudeBuffer { buffer ->
+            liveSegmentId = null
             buffer.toList().also { buffer.clear() }
         }
 

@@ -478,7 +478,7 @@ class RecordSelectSaveFlowTest {
     /**
      * What the waveform's time range can currently be, as `[lowest, highest]`.
      *
-     * `MainViewModel` sets `bufferEndTime` to the wall clock of whichever segment emission it last
+     * `MainViewModel` sets `bufferEndTime` to the wall clock of whichever emission it last
      * collected, so the right edge is somewhere between the end of the seeded history and now. The
      * test cannot read it, but both bounds are known, and that is enough to aim a drag.
      *
