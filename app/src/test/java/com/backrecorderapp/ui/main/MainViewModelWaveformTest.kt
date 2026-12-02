@@ -165,16 +165,60 @@ class MainViewModelWaveformTest {
         advanceUntilIdle()
         assertEquals(viewModel.uiState.value.bufferEndTime, viewModel.uiState.value.selectionEndTime)
 
+        waitForClockPast(viewModel.uiState.value.bufferEndTime)
         isRunning.value = false
         advanceUntilIdle()
-        val finalizedEnd = System.currentTimeMillis() + 1_000L
+        val lastLiveEdge = viewModel.uiState.value.bufferEndTime
+        // Stamped on the service's thread, so it can precede the view model's last clock read.
+        val finalizedEnd = lastLiveEdge - 5L
         segments.value = listOf(
             completed,
             open.copy(endTime = finalizedEnd, durationMs = finalizedEnd - open.startTime, isComplete = true)
         )
         advanceUntilIdle()
 
+        assertEquals(finalizedEnd, viewModel.uiState.value.bufferEndTime)
         assertEquals(finalizedEnd, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
+    fun `a live row left open by a failed close does not carry the follow into the next session (issue 173)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+
+        isRunning.value = false
+        advanceUntilIdle()
+        val stoppedEnd = viewModel.uiState.value.selectionEndTime
+
+        waitForClockPast(stoppedEnd)
+        isRunning.value = true
+        advanceUntilIdle()
+        segments.value = listOf(completed, open, segment("next", stoppedEnd, 0L, isComplete = false))
+        liveWaveform.publish("next", listOf(0.7f))
+        advanceUntilIdle()
+
+        assertEquals(stoppedEnd, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
+    fun `a selection keeps following the edge across a rotation's in-between emission (issue 173)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+
+        val openEnd = System.currentTimeMillis()
+        val closedOpen = open.copy(endTime = openEnd, durationMs = openEnd - open.startTime, isComplete = true)
+        segments.value = listOf(completed, closedOpen)
+        advanceUntilIdle()
+        waitForClockPast(viewModel.uiState.value.bufferEndTime)
+        segments.value = listOf(completed, closedOpen, segment("next", openEnd, 0L, isComplete = false))
+        liveWaveform.publish("next", listOf(0.7f))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.bufferEndTime > openEnd)
+        assertEquals(state.bufferEndTime, state.selectionEndTime)
     }
 
     @Test

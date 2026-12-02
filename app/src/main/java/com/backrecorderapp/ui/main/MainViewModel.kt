@@ -273,15 +273,19 @@ class MainViewModel @Inject constructor(
                 // would stop doing so one tick after the user put it there. Only an edge that was
                 // live: a selection left at a stopped buffer's end must not be dragged into the
                 // next session when recording restarts.
-                val selectionFollowsLiveEdge = edgeWasLive &&
+                // Never across a restart: a live row left open by a failed close would otherwise
+                // carry the follow into the new session.
+                val sessionStarted = isRecording && !previous.isRecording
+                val selectionFollowsLiveEdge = edgeWasLive && !sessionStarted &&
                     previous.selectionEndTime != 0L &&
                     previous.selectionEndTime >= previous.bufferEndTime
                 val bufferEndIsClock = segments.isEmpty() || segments.any { it.endTime <= 0 }
                 // Once live, it stays live through a rotation's in-between emission (old row
                 // complete, new one not yet inserted) and, after a stop, until the emission that
                 // finalizes the live row — which snaps a following selection to its real end.
-                edgeWasLive = (isRecording && bufferEndIsClock) ||
+                val edgeIsLive = (isRecording && bufferEndIsClock) ||
                     (edgeWasLive && (isRecording || liveSegmentOpen))
+                edgeWasLive = edgeIsLive
 
                 _uiState.value = previous.copy(
                     isRecording = isRecording,
@@ -296,6 +300,9 @@ class MainViewModel @Inject constructor(
                     },
                     selectionEndTime = when {
                         previous.selectionEndTime == 0L -> bufferEnd
+                        // Snapped, not maxOf: the finalized end is stamped on another thread and
+                        // can land a few ms before the last clock-based edge.
+                        selectionFollowsLiveEdge && !edgeIsLive -> bufferEnd
                         selectionFollowsLiveEdge -> maxOf(previous.selectionEndTime, bufferEnd)
                         else -> previous.selectionEndTime
                     }
@@ -420,8 +427,8 @@ class MainViewModel @Inject constructor(
         if (state.bufferEndTime <= state.bufferStartTime) return
 
         // Presets select an exact duration — no minute-snapping (that's for drag
-        // handles only). When recording is active, use current wall-clock time
-        // rather than bufferEndTime, which trails it by up to one live waveform tick.
+        // handles only). While recording, end at the wall clock: bufferEndTime trails
+        // it by up to one amplitude sample (WaveformRepository.SAMPLE_INTERVAL_MS).
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
         val start = (end - durationMs).coerceAtLeast(state.bufferStartTime)
 

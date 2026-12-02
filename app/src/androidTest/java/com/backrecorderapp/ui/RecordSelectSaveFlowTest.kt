@@ -707,6 +707,7 @@ class RecordSelectSaveFlowTest {
          */
         const val MIN_LIVE_SEGMENT_GAP_MS = 3_000L
         const val LABEL_TRUNCATION_SLACK_MS = 1_000L
+        // The selection follows the live edge between the tap and the assertion; well under the 60 s a snap would add.
         const val PRESET_FOLLOW_SLACK_MS = 10_000L
 
         /** Mirrors `WaveformView`'s private zone geometry, so a press lands on a handle tab. */
