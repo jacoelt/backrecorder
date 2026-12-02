@@ -479,7 +479,10 @@ class RecordingService : Service() {
         // notification saying it is recording. With the rotation loop now surviving errors, a
         // persistent failure (a full disk) would do that for hours (#48).
         val housekeepingFailure = try {
+            // Nulled here too: if teardown makes the reopen below return early, the capture
+            // restarted after it would otherwise publish an empty buffer over this segment.
             val amplitudes = withAmplitudeBuffer { buffer ->
+                liveSegmentId = null
                 buffer.toList().also { buffer.clear() }
             }
             currentWaveformFile?.let { file ->

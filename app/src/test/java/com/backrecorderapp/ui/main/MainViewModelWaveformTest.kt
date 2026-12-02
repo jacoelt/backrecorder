@@ -138,12 +138,14 @@ class MainViewModelWaveformTest {
     @Test
     fun `a rotation draws each minute exactly once, with no blank before Room re-emits (issue 173)`() = runTest {
         val first = floatArrayOf(0.3f, 0.4f)
+        // One sample more than the last live publish, so the assertion can tell the file from it.
+        val firstFile = floatArrayOf(0.3f, 0.4f, 0.5f)
         val next = floatArrayOf(0.7f)
         val firstSegment = segment("first", startTime = 1_000L, endTime = 0L, isComplete = false)
         val nextSegment = segment("next", startTime = 61_000L, endTime = 0L, isComplete = false)
         var firstFileWritten = false
         every { waveformRepository.loadAmplitudes(any()) } answers {
-            if (firstArg<java.io.File>().name == "first.bin" && firstFileWritten) first else floatArrayOf()
+            if (firstArg<java.io.File>().name == "first.bin" && firstFileWritten) firstFile else floatArrayOf()
         }
         segments.value = listOf(firstSegment)
         val viewModel = openScreen()
@@ -163,7 +165,7 @@ class MainViewModelWaveformTest {
             nextSegment
         )
         advanceUntilIdle()
-        assertArrayEquals(floatArrayOf(0.3f, 0.4f, 0.7f), viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(floatArrayOf(0.3f, 0.4f, 0.5f, 0.7f), viewModel.uiState.value.waveformData, 0f)
     }
 
     @Test
