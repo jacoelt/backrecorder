@@ -42,6 +42,13 @@ import javax.inject.Inject
 
 private const val MINUTE_MS = 60_000L
 
+private data class WaveformFrame(
+    val segments: List<SegmentEntity>,
+    val isRecording: Boolean,
+    val liveSegmentOpen: Boolean,
+    val waveformData: FloatArray
+)
+
 /**
  * A failed Drive upload, carrying an id purely so the UI can tell two of them apart.
  *
@@ -193,6 +200,9 @@ class MainViewModel @Inject constructor(
     /** Main-thread only, like the generation counters above. */
     private var retiredLiveWaveform: LiveSegmentWaveform? = null
 
+    /** Whether the last emitted buffer edge was the live recording's; main-thread only. */
+    private var edgeWasLive = false
+
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -245,19 +255,33 @@ class MainViewModel @Inject constructor(
                 RecordingService.isRunning,
                 shownLiveWaveform
             ) { (segments, fileWaveforms), isRecording, live ->
-                Triple(segments, isRecording, assembleWaveform(segments, fileWaveforms, live))
-            }.collect { (segments, isRecording, waveformData) ->
+                val liveSegmentOpen = live != null &&
+                    segments.any { it.id == live.segmentId && !it.isComplete }
+                WaveformFrame(
+                    segments,
+                    isRecording,
+                    liveSegmentOpen,
+                    assembleWaveform(segments, fileWaveforms, live)
+                )
+            }.collect { (segments, isRecording, liveSegmentOpen, waveformData) ->
                 val now = System.currentTimeMillis()
                 val bufferStart = segments.minOfOrNull { it.startTime } ?: now
                 val bufferEnd = segments.maxOfOrNull { it.endTime.takeIf { e -> e > 0 } ?: now } ?: now
                 val previous = _uiState.value
-                // The right edge now moves with every live tick rather than once a minute, so a
-                // selection ending on it has to move along with it — or the save, which reads an
-                // end at the edge as "up to now", would stop doing so a fifth of a second after the
-                // user put it there.
-                val selectionFollowsLiveEdge = previous.isRecording && isRecording &&
+                // The right edge moves with every live tick, so a selection ending on it has to
+                // move along with it — or the save, which reads an end at the edge as "up to now",
+                // would stop doing so one tick after the user put it there. Only an edge that was
+                // live: a selection left at a stopped buffer's end must not be dragged into the
+                // next session when recording restarts.
+                val selectionFollowsLiveEdge = edgeWasLive &&
                     previous.selectionEndTime != 0L &&
                     previous.selectionEndTime >= previous.bufferEndTime
+                val bufferEndIsClock = segments.isEmpty() || segments.any { it.endTime <= 0 }
+                // Once live, it stays live through a rotation's in-between emission (old row
+                // complete, new one not yet inserted) and, after a stop, until the emission that
+                // finalizes the live row — which snaps a following selection to its real end.
+                edgeWasLive = (isRecording && bufferEndIsClock) ||
+                    (edgeWasLive && (isRecording || liveSegmentOpen))
 
                 _uiState.value = previous.copy(
                     isRecording = isRecording,

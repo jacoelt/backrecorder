@@ -136,6 +136,48 @@ class MainViewModelWaveformTest {
     }
 
     @Test
+    fun `a selection left at a stopped buffer's end is not dragged into the next session (issue 173)`() = runTest {
+        isRunning.value = false
+        segments.value = listOf(completed)
+        val viewModel = openScreen()
+        advanceUntilIdle()
+        val stoppedEnd = viewModel.uiState.value.selectionEndTime
+        assertEquals(completed.endTime, stoppedEnd)
+
+        // The service's order on start: running first, the open row a moment later.
+        isRunning.value = true
+        advanceUntilIdle()
+        segments.value = listOf(completed, open)
+        advanceUntilIdle()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        waitForClockPast(viewModel.uiState.value.bufferEndTime)
+        liveWaveform.publish("open", listOf(0.5f, 0.6f))
+        advanceUntilIdle()
+
+        assertEquals(stoppedEnd, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
+    fun `stopping snaps a selection following the edge to the segment's real end (issue 173)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        assertEquals(viewModel.uiState.value.bufferEndTime, viewModel.uiState.value.selectionEndTime)
+
+        isRunning.value = false
+        advanceUntilIdle()
+        val finalizedEnd = System.currentTimeMillis() + 1_000L
+        segments.value = listOf(
+            completed,
+            open.copy(endTime = finalizedEnd, durationMs = finalizedEnd - open.startTime, isComplete = true)
+        )
+        advanceUntilIdle()
+
+        assertEquals(finalizedEnd, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
     fun `a rotation draws each minute exactly once, with no blank before Room re-emits (issue 173)`() = runTest {
         val first = floatArrayOf(0.3f, 0.4f)
         // One sample more than the last live publish, so the assertion can tell the file from it.
