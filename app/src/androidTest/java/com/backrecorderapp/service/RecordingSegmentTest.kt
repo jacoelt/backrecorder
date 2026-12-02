@@ -15,6 +15,7 @@ import com.backrecorderapp.testing.STATE_TIMEOUT_MS
 import com.backrecorderapp.testing.appContext
 import com.backrecorderapp.testing.awaitRecordersSettled
 import com.backrecorderapp.testing.awaitRecordingService
+import com.backrecorderapp.testing.awaitUntil
 import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.clearRecordedState
 import com.backrecorderapp.testing.createNotificationChannels
@@ -49,6 +50,7 @@ class RecordingSegmentTest {
     @Inject lateinit var recorderFactory: FakeAudioRecorderFactory
     @Inject lateinit var appPreferences: AppPreferences
     @Inject lateinit var segmentDao: SegmentDao
+    @Inject lateinit var liveWaveform: LiveWaveform
 
     private var scenario: ActivityScenario<MainActivity>? = null
     private val preferences = PreferenceSnapshot()
@@ -221,6 +223,26 @@ class RecordingSegmentTest {
         val file = recorderFactory.awaitFinalizedFiles(count = 1).single()
         assertReadableAudio(file)
         assertEquals("Expected exactly one segment row", 1, segmentDao.getAllSegments().first().size)
+    }
+
+    /** The open minute has no waveform file, so the screen draws it from what this publishes (#173). */
+    @Test
+    fun theOpenSegmentsAmplitudesArePublishedAsTheyAreCaptured() = runBlocking {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        RecordingService.start(appContext)
+        awaitRecordingService(running = true)
+        recorderFactory.awaitRecorder(index = 0)
+        val openSegmentId = segmentDao.getAllSegments().first().single().id
+
+        awaitUntil("Live amplitudes were never published for the open segment") {
+            val live = liveWaveform.current.value
+            live?.segmentId == openSegmentId && live.amplitudes.size >= 2
+        }
+
+        RecordingService.stop(appContext)
+        awaitRecordingService(running = false)
+        recorderFactory.awaitFinalizedFiles(count = 1)
     }
 
     /**

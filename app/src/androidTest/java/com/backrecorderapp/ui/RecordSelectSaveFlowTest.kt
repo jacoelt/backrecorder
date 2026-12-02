@@ -226,10 +226,14 @@ class RecordSelectSaveFlowTest {
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.preset_5_min))
             .performClick()
         composeRule.waitForIdle()
-        assertEquals(
-            "The 5 min preset must select exactly five minutes, not a snapped range",
-            5 * MINUTE_MS,
-            selectedDurationMs()
+        // A preset ends on the live edge, which it then follows while recording (#173), so the
+        // span grows by however long the emulator takes to get here — seconds, never the minute a
+        // snapped range would add.
+        val presetDurationMs = selectedDurationMs()
+        assertTrue(
+            "The 5 min preset must select exactly five minutes, not a snapped range " +
+                "(got ${presetDurationMs}ms)",
+            presetDurationMs in 5 * MINUTE_MS..5 * MINUTE_MS + PRESET_FOLLOW_SLACK_MS
         )
 
         // ---- drag the handles -------------------------------------------------------------------
@@ -703,6 +707,7 @@ class RecordSelectSaveFlowTest {
          */
         const val MIN_LIVE_SEGMENT_GAP_MS = 3_000L
         const val LABEL_TRUNCATION_SLACK_MS = 1_000L
+        const val PRESET_FOLLOW_SLACK_MS = 10_000L
 
         /** Mirrors `WaveformView`'s private zone geometry, so a press lands on a handle tab. */
         const val LABEL_ROW_HEIGHT_DP = 20

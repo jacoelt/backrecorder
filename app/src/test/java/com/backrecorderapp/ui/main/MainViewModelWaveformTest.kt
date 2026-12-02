@@ -15,12 +15,15 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -66,7 +69,7 @@ class MainViewModelWaveformTest {
 
     @Test
     fun `the minute being recorded is drawn from the live amplitudes (issue 173)`() = runTest {
-        val viewModel = buildViewModel()
+        val viewModel = openScreen()
         advanceUntilIdle()
         assertArrayEquals(completedAmplitudes, viewModel.uiState.value.waveformData, 0f)
 
@@ -85,7 +88,7 @@ class MainViewModelWaveformTest {
 
     @Test
     fun `live amplitudes replace their segment's file rather than adding to it (issue 173)`() = runTest {
-        val viewModel = buildViewModel()
+        val viewModel = openScreen()
         liveWaveform.publish("done", listOf(0.1f, 0.2f))
         advanceUntilIdle()
 
@@ -94,7 +97,7 @@ class MainViewModelWaveformTest {
 
     @Test
     fun `live amplitudes for a segment no longer in the buffer are not drawn (issue 173)`() = runTest {
-        val viewModel = buildViewModel()
+        val viewModel = openScreen()
         liveWaveform.publish("discarded", listOf(0.9f))
         advanceUntilIdle()
 
@@ -103,12 +106,12 @@ class MainViewModelWaveformTest {
 
     @Test
     fun `a live tick moves the buffer's right edge and a selection ending on it (issue 173)`() = runTest {
-        val viewModel = buildViewModel()
+        val viewModel = openScreen()
         advanceUntilIdle()
         val first = viewModel.uiState.value
         assertEquals(first.bufferEndTime, first.selectionEndTime)
 
-        Thread.sleep(5)
+        waitForClockPast(viewModel.uiState.value.bufferEndTime)
         liveWaveform.publish("open", listOf(0.5f))
         advanceUntilIdle()
 
@@ -119,17 +122,79 @@ class MainViewModelWaveformTest {
 
     @Test
     fun `a selection ending before the edge stays where the user put it (issue 173)`() = runTest {
-        val viewModel = buildViewModel()
+        val viewModel = openScreen()
         advanceUntilIdle()
         viewModel.updateSelectionEnd(0.5f)
         val chosenEnd = viewModel.uiState.value.selectionEndTime
         assertTrue(chosenEnd < viewModel.uiState.value.bufferEndTime)
 
-        Thread.sleep(5)
+        waitForClockPast(viewModel.uiState.value.bufferEndTime)
         liveWaveform.publish("open", listOf(0.5f))
         advanceUntilIdle()
 
         assertEquals(chosenEnd, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
+    fun `a rotation draws each minute exactly once, with no blank before Room re-emits (issue 173)`() = runTest {
+        val first = floatArrayOf(0.3f, 0.4f)
+        val next = floatArrayOf(0.7f)
+        val firstSegment = segment("first", startTime = 1_000L, endTime = 0L, isComplete = false)
+        val nextSegment = segment("next", startTime = 61_000L, endTime = 0L, isComplete = false)
+        var firstFileWritten = false
+        every { waveformRepository.loadAmplitudes(any()) } answers {
+            if (firstArg<java.io.File>().name == "first.bin" && firstFileWritten) first else floatArrayOf()
+        }
+        segments.value = listOf(firstSegment)
+        val viewModel = openScreen()
+        liveWaveform.publish("first", first.toList())
+        advanceUntilIdle()
+        assertArrayEquals(first, viewModel.uiState.value.waveformData, 0f)
+
+        // The service's order: file written, row finalized, next row inserted, next id published —
+        // with Room's re-emission arriving only after the publish.
+        firstFileWritten = true
+        liveWaveform.publish("next", next.toList())
+        advanceUntilIdle()
+        assertArrayEquals(first, viewModel.uiState.value.waveformData, 0f)
+
+        segments.value = listOf(
+            firstSegment.copy(endTime = 61_000L, durationMs = 60_000L, isComplete = true),
+            nextSegment
+        )
+        advanceUntilIdle()
+        assertArrayEquals(floatArrayOf(0.3f, 0.4f, 0.7f), viewModel.uiState.value.waveformData, 0f)
+    }
+
+    @Test
+    fun `waveform files are read per segment emission, not per live tick (issue 173)`() = runTest {
+        openScreen()
+        repeat(5) { liveWaveform.publish("open", List(it + 1) { 0.5f }) }
+        advanceUntilIdle()
+
+        verify(exactly = segments.value.size) { waveformRepository.loadAmplitudes(any()) }
+    }
+
+    @Test
+    fun `the live waveform is not followed while the screen is stopped (issue 173)`() = runTest {
+        val viewModel = buildViewModel()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+
+        assertArrayEquals(completedAmplitudes, viewModel.uiState.value.waveformData, 0f)
+    }
+
+    /** What `MainScreen` does while STARTED. */
+    private fun TestScope.openScreen(): MainViewModel =
+        buildViewModel().also { viewModel ->
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.collectLiveWaveform()
+            }
+        }
+
+    /** The open segment's edge is the wall clock, whose resolution is ~15 ms on Windows. */
+    private fun waitForClockPast(time: Long) {
+        while (System.currentTimeMillis() <= time) Thread.sleep(1)
     }
 
     private fun buildViewModel(): MainViewModel {

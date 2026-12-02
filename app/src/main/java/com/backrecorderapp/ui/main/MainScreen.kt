@@ -73,6 +73,7 @@ import com.backrecorderapp.ui.components.WaveformView
 import com.backrecorderapp.util.TimeUtils
 import com.backrecorderapp.util.findActivity
 import com.backrecorderapp.util.messageRes
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,6 +144,7 @@ fun MainScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { viewModel.collectLiveWaveform() }
             viewModel.collectSaveOutcomes()
         }
     }

@@ -188,6 +188,11 @@ class MainViewModel @Inject constructor(
      */
     private var pendingSaveClaim: SaveClaim? = null
 
+    private val shownLiveWaveform = MutableStateFlow<LiveSegmentWaveform?>(null)
+
+    /** Main-thread only, like the generation counters above. */
+    private var retiredLiveWaveform: LiveSegmentWaveform? = null
+
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -238,7 +243,7 @@ class MainViewModel @Inject constructor(
             combine(
                 segmentsWithWaveforms,
                 RecordingService.isRunning,
-                liveWaveform.current
+                shownLiveWaveform
             ) { (segments, fileWaveforms), isRecording, live ->
                 Triple(segments, isRecording, assembleWaveform(segments, fileWaveforms, live))
             }.collect { (segments, isRecording, waveformData) ->
@@ -315,17 +320,42 @@ class MainViewModel @Inject constructor(
     }
 
     /**
+     * Follows the service's live waveform only while the screen is STARTED, the way
+     * [collectSaveOutcomes] is collected. The view model outlives its screen (Home, Settings),
+     * and a background recording lasts hours: collecting from `viewModelScope` rebuilt the whole
+     * waveform on the main thread five times a second for nobody (#173).
+     */
+    suspend fun collectLiveWaveform() {
+        liveWaveform.current.collect { live ->
+            val shown = shownLiveWaveform.value
+            if (shown != null && shown.segmentId != live?.segmentId) retiredLiveWaveform = shown
+            shownLiveWaveform.value = live
+        }
+    }
+
+    /**
      * The open segment has no waveform file until it is rotated or closed, so its live amplitudes
      * stand in for that file — substituted by id, never appended, so a rotation cannot count the
      * same minute twice (#173).
+     *
+     * The service publishes the next segment's id before Room re-emits the list with the closed
+     * segment's file, and until it does that segment's loaded file is still the empty one it had
+     * while open — so [retiredLiveWaveform] covers it, or the last minute blinks out at every
+     * rotation.
      */
     private fun assembleWaveform(
         segments: List<SegmentEntity>,
         fileWaveforms: List<FloatArray>,
         live: LiveSegmentWaveform?
     ): FloatArray {
+        val retired = retiredLiveWaveform
         val parts = segments.mapIndexed { index, segment ->
-            if (segment.id == live?.segmentId) live.amplitudes else fileWaveforms[index]
+            val file = fileWaveforms[index]
+            when {
+                segment.id == live?.segmentId -> live.amplitudes
+                segment.id == retired?.segmentId && file.isEmpty() -> retired.amplitudes
+                else -> file
+            }
         }
         val result = FloatArray(parts.sumOf { it.size })
         var offset = 0
