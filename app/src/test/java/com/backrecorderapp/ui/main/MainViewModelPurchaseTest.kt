@@ -22,6 +22,7 @@ import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.domain.SaveCoordinator
 import com.backrecorderapp.domain.SaveRecordingUseCase
 import com.backrecorderapp.domain.SubscriptionGate
+import com.backrecorderapp.service.LiveWaveform
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -137,7 +138,8 @@ class MainViewModelPurchaseTest {
         savedRecordingUploader,
         billingRepository,
         subscriptionGate,
-        analytics
+        analytics,
+        LiveWaveform()
     )
 
     @Test

@@ -226,10 +226,14 @@ class RecordSelectSaveFlowTest {
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.preset_5_min))
             .performClick()
         composeRule.waitForIdle()
-        assertEquals(
-            "The 5 min preset must select exactly five minutes, not a snapped range",
-            5 * MINUTE_MS,
-            selectedDurationMs()
+        // A preset ends on the live edge, which it then follows while recording (#173), so the
+        // span grows by however long the emulator takes to get here — seconds, never the minute a
+        // snapped range would add.
+        val presetDurationMs = selectedDurationMs()
+        assertTrue(
+            "The 5 min preset must select exactly five minutes, not a snapped range " +
+                "(got ${presetDurationMs}ms)",
+            presetDurationMs in 5 * MINUTE_MS..5 * MINUTE_MS + PRESET_FOLLOW_SLACK_MS
         )
 
         // ---- drag the handles -------------------------------------------------------------------
@@ -478,7 +482,7 @@ class RecordSelectSaveFlowTest {
     /**
      * What the waveform's time range can currently be, as `[lowest, highest]`.
      *
-     * `MainViewModel` sets `bufferEndTime` to the wall clock of whichever segment emission it last
+     * `MainViewModel` sets `bufferEndTime` to the wall clock of whichever emission it last
      * collected, so the right edge is somewhere between the end of the seeded history and now. The
      * test cannot read it, but both bounds are known, and that is enough to aim a drag.
      *
@@ -703,6 +707,8 @@ class RecordSelectSaveFlowTest {
          */
         const val MIN_LIVE_SEGMENT_GAP_MS = 3_000L
         const val LABEL_TRUNCATION_SLACK_MS = 1_000L
+        // The selection follows the live edge between the tap and the assertion; well under the 60 s a snap would add.
+        const val PRESET_FOLLOW_SLACK_MS = 10_000L
 
         /** Mirrors `WaveformView`'s private zone geometry, so a press lands on a handle tab. */
         const val LABEL_ROW_HEIGHT_DP = 20

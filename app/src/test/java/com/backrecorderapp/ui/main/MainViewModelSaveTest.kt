@@ -26,6 +26,7 @@ import com.backrecorderapp.domain.SaveResult
 import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.notification.SaveFailureNotifier
 import com.backrecorderapp.service.RecordingService
+import com.backrecorderapp.service.LiveWaveform
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -144,7 +145,8 @@ class MainViewModelSaveTest {
         savedRecordingUploader,
         billingRepository,
         subscriptionGate,
-        analytics
+        analytics,
+        LiveWaveform()
     )
 
     /** A screen the test can leave for good: clearing the store is what runs `onCleared`. */
