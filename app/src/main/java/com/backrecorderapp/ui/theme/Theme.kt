@@ -10,7 +10,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val DarkColorScheme = darkColorScheme(
+internal val DarkColorScheme = darkColorScheme(
     primary = Blue500,
     onPrimary = White,
     primaryContainer = Blue700,
@@ -24,7 +24,7 @@ private val DarkColorScheme = darkColorScheme(
     error = Red500
 )
 
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = Blue700,
     onPrimary = White,
     primaryContainer = Blue500,

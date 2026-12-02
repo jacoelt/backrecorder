@@ -297,13 +297,9 @@ fun MainScreen(
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (state.isRecording) {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    }
-                )
+                colors = recordButtonColors(state.isRecording, MaterialTheme.colorScheme).let {
+                    ButtonDefaults.buttonColors(containerColor = it.container, contentColor = it.content)
+                }
             ) {
                 Icon(
                     imageVector = if (state.isRecording) Icons.Default.Stop else Icons.Default.FiberManualRecord,
