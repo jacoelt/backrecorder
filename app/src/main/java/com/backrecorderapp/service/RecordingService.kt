@@ -13,7 +13,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.backrecorderapp.BackRecorderApp
-import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
 import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
@@ -21,6 +20,7 @@ import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.diagnostics.CrashReporter
+import com.backrecorderapp.notification.mainActivityPendingIntent
 import com.backrecorderapp.service.recorder.AudioRecorder
 import com.backrecorderapp.service.recorder.AudioRecorderFactory
 import dagger.hilt.android.AndroidEntryPoint
@@ -643,14 +643,7 @@ class RecordingService : Service() {
             .setContentTitle(getString(R.string.notification_recording_failed_title))
             .setContentText(getString(R.string.notification_recording_failed_text))
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    2,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-            )
+            .setContentIntent(mainActivityPendingIntent(this, requestCode = 2))
             .setAutoCancel(true)
             .build()
         runCatching {
@@ -677,12 +670,7 @@ class RecordingService : Service() {
     }
 
     private fun createNotification(): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val openIntent = mainActivityPendingIntent(this)
 
         val stopIntent = PendingIntent.getService(
             this,

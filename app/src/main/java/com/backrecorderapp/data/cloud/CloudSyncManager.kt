@@ -1,13 +1,10 @@
 package com.backrecorderapp.data.cloud
 
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.backrecorderapp.BackRecorderApp
-import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
@@ -16,6 +13,7 @@ import com.backrecorderapp.di.IoDispatcher
 import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
+import com.backrecorderapp.notification.mainActivityPendingIntent
 import com.google.api.client.http.HttpResponseException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -414,12 +412,7 @@ class CloudSyncManager @Inject constructor(
     }
 
     private fun showRecoveryNotification(recoveryFolderName: String) {
-        val intent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val intent = mainActivityPendingIntent(context)
 
         val notification = NotificationCompat.Builder(context, BackRecorderApp.RECOVERY_CHANNEL_ID)
             .setContentTitle(context.getString(R.string.recovery_notification_title))

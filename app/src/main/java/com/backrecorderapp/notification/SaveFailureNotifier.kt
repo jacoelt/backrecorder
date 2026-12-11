@@ -1,12 +1,9 @@
 package com.backrecorderapp.notification
 
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.backrecorderapp.BackRecorderApp
-import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -29,12 +26,7 @@ class SystemSaveFailureNotifier @Inject constructor(
     }
 
     override fun notifySaveFailed() {
-        val intent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val intent = mainActivityPendingIntent(context)
 
         // The recovery channel, not the quiet cloud one: the audio is still only in the rolling
         // buffer, and it is evicted after 24h unless the user saves it again.

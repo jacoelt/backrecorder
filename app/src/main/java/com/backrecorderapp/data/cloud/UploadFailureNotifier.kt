@@ -3,11 +3,10 @@ package com.backrecorderapp.data.cloud
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.backrecorderapp.BackRecorderApp
-import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
+import com.backrecorderapp.notification.mainActivityPendingIntent
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -49,12 +48,7 @@ class SystemUploadFailureNotifier @Inject constructor(
     )
 
     override fun notifyUploadFailed(text: String) {
-        val intent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val intent = mainActivityPendingIntent(context)
 
         // The recording's name is the one piece of this the user may not want read over their
         // shoulder - this app exists to record discreetly, and "Chat with HR.m4a" on a lock
