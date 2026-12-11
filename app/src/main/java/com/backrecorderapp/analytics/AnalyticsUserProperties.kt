@@ -7,9 +7,9 @@ import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.ComplimentaryAccessStore
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.domain.SubscriptionGate
+import com.backrecorderapp.util.retryIndefinitely
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -56,8 +56,12 @@ class AnalyticsUserProperties @Inject constructor(
     private fun follow(property: UserProperty, values: Flow<String>) {
         scope.launch {
             values
+                .retryIndefinitely(
+                    onPersistentFailure = {
+                        Log.w(TAG, "Still cannot read user property ${property.key}", it)
+                    }
+                )
                 .distinctUntilChanged()
-                .catch { Log.w(TAG, "Stopped following user property ${property.key}", it) }
                 .collect { value ->
                     runCatching { tracker.setUserProperty(property, value) }
                         .onFailure { Log.w(TAG, "Could not set user property ${property.key}", it) }

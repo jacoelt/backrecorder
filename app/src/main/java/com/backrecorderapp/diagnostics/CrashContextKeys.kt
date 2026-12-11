@@ -9,9 +9,9 @@ import com.backrecorderapp.data.preferences.ComplimentaryAccessStore
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.service.RecordingService
+import com.backrecorderapp.util.retryIndefinitely
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -75,8 +75,10 @@ class CrashContextKeys @Inject constructor(
         scope.launch {
             values
                 .map { it.toString() }
+                .retryIndefinitely(
+                    onPersistentFailure = { Log.w(TAG, "Still cannot read crash key $key", it) }
+                )
                 .distinctUntilChanged()
-                .catch { Log.w(TAG, "Stopped following crash key $key", it) }
                 .collect { value ->
                     runCatching { crashReporter.setKey(key, value) }
                         .onFailure { Log.w(TAG, "Could not set crash key $key", it) }
