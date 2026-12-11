@@ -10,6 +10,12 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
+// Both schemes set every error role explicitly, because Material's defaults are unreadable on
+// Red500: white (the light default for onError) reaches only 3.8:1 and the dark scheme's dark-red
+// default is worse, so anything pairing error with onError inherited a label below WCAG AA (#175).
+// error itself stays Red500 so that error *text* keeps its 4.7:1 on the dark scheme's Gray900
+// background; the Start button takes the darker errorContainer instead, which carries White at
+// 4.8:1.
 internal val DarkColorScheme = darkColorScheme(
     primary = Blue500,
     onPrimary = White,
@@ -21,7 +27,10 @@ internal val DarkColorScheme = darkColorScheme(
     onBackground = Gray100,
     onSurface = Gray200,
     onSurfaceVariant = Gray400,
-    error = Red500
+    error = Red500,
+    onError = Gray900,
+    errorContainer = Red600,
+    onErrorContainer = White
 )
 
 internal val LightColorScheme = lightColorScheme(
@@ -35,7 +44,10 @@ internal val LightColorScheme = lightColorScheme(
     onBackground = Gray900,
     onSurface = Gray800,
     onSurfaceVariant = Gray600,
-    error = Red500
+    error = Red500,
+    onError = Gray900,
+    errorContainer = Red600,
+    onErrorContainer = White
 )
 
 @Composable
