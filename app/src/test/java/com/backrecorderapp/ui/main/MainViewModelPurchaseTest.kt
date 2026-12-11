@@ -139,6 +139,7 @@ class MainViewModelPurchaseTest {
         billingRepository,
         subscriptionGate,
         analytics,
+        NoOpCrashReporter,
         LiveWaveform()
     )
 

@@ -1,6 +1,7 @@
 package com.backrecorderapp.ui.main
 
 import com.backrecorderapp.analytics.Analytics
+import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
 
 import android.content.ContentResolver
@@ -38,6 +39,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +71,7 @@ import java.io.IOException
 class MainViewModelSaveTest {
 
     private val analytics = mockk<Analytics>(relaxed = true)
+    private val crashReporter = mockk<CrashReporter>(relaxed = true)
 
     private lateinit var context: Context
     private lateinit var contentResolver: ContentResolver
@@ -146,6 +149,7 @@ class MainViewModelSaveTest {
         billingRepository,
         subscriptionGate,
         analytics,
+        crashReporter,
         LiveWaveform()
     )
 
@@ -629,6 +633,7 @@ class MainViewModelSaveTest {
             assertFalse(viewModel.uiState.value.launchSavePicker)
             assertEquals("Could not save the recording", viewModel.uiState.value.errorMessage)
             assertNotNull("a thrown preflight must give the slot back", saveCoordinator.tryClaim())
+            verify(exactly = 1) { crashReporter.recordNonFatal(any(), "save_failed") }
         }
 
     @Test
@@ -645,6 +650,26 @@ class MainViewModelSaveTest {
         assertFalse(viewModel.uiState.value.showUpgradeDialog)
         assertEquals("Could not save the recording", viewModel.uiState.value.errorMessage)
         assertNotNull("a thrown preflight must give the slot back", saveCoordinator.tryClaim())
+    }
+
+    /**
+     * Teardown cancels the preflight mid-call, and a cancellation caught as an ordinary failure
+     * would both break the cancellation chain and leave a failure message on a screen the user
+     * never saw fail.
+     */
+    @Test
+    fun `a cancelled preflight is not reported as a failure (issue 137)`() = runTest {
+        coEvery { segmentManager.getSegmentsInRange(any(), any()) } throws
+            CancellationException("scope cleared")
+
+        val viewModel = buildViewModel()
+        viewModel.requestSave()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.errorMessage)
+        assertFalse(viewModel.uiState.value.launchSavePicker)
+        verify(exactly = 0) { crashReporter.recordNonFatal(any(), any()) }
+        assertNotNull("the slot is still given back", saveCoordinator.tryClaim())
     }
 
     /** A refusal that arrives after the picker ran must not leave its 0-byte file behind. */

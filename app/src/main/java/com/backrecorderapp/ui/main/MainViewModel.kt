@@ -14,6 +14,7 @@ import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
+import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.domain.BlockReason
 import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SaveClaim
@@ -147,6 +148,7 @@ class MainViewModel @Inject constructor(
     private val billingRepository: BillingRepository,
     private val subscriptionGate: SubscriptionGate,
     private val analytics: Analytics,
+    private val crashReporter: CrashReporter,
     private val liveWaveform: LiveWaveform
 ) : ViewModel() {
 
@@ -531,7 +533,12 @@ class MainViewModel @Inject constructor(
                 // picker was ever asked for (#137). Raw SQLite or DataStore text means nothing to
                 // the person reading the message, so this is the same wording a throw one step
                 // later - out of the same two calls, inside the coordinator - already shows.
+                //
+                // The non-fatal is not decoration: catching this throw takes it out of
+                // Crashlytics, which saw it as a fatal while it crashed the app, so logging
+                // alone would leave a preflight that starts failing in the field invisible.
                 Log.e(TAG, "Save preflight failed", e)
+                crashReporter.recordNonFatal(e, "save_failed")
                 _uiState.value = _uiState.value.copy(
                     errorMessage = SaveCoordinator.UNEXPECTED_FAILURE
                 )
