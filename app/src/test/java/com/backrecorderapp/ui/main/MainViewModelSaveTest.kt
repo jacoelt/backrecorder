@@ -501,8 +501,17 @@ class MainViewModelSaveTest {
 
         val state = viewModel.uiState.value
         assertFalse("a launch that threw must disarm the effect", state.launchSavePicker)
-        assertNotNull("the user has to be told no picker opened", state.errorMessage)
-        assertNotNull("the claim must not outlive a picker that never opened", saveCoordinator.tryClaim())
+        assertEquals(
+            "No app on this device can choose where to save the recording",
+            state.errorMessage
+        )
+
+        viewModel.requestSave()
+        advanceUntilIdle()
+        assertTrue(
+            "a later tap must re-arm the launch, which also proves the claim was given back",
+            viewModel.uiState.value.launchSavePicker
+        )
     }
 
     @Test
