@@ -1,6 +1,7 @@
 package com.backrecorderapp.ui.main
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -153,8 +154,12 @@ fun MainScreen(
     LaunchedEffect(state.launchSavePicker) {
         if (state.launchSavePicker) {
             val filename = "recording_${TimeUtils.formatForFilename(state.selectionStartTime)}.m4a"
-            saveLauncher.launch(filename)
-            viewModel.onSavePickerLaunched()
+            try {
+                saveLauncher.launch(filename)
+                viewModel.onSavePickerLaunched()
+            } catch (e: ActivityNotFoundException) {
+                viewModel.onSavePickerUnavailable()
+            }
         }
     }
 

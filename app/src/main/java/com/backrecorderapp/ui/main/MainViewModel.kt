@@ -534,6 +534,21 @@ class MainViewModel @Inject constructor(
         releasePendingSaveClaim()
     }
 
+    /**
+     * The picker could not be opened at all: a device with no document provider answers
+     * `CreateDocument` with `ActivityNotFoundException`, which crashed the process before #138.
+     * No picker result will ever arrive to give the claim back, so it is released here, and
+     * `launchSavePicker` is cleared as [onSavePickerLaunched] would have done - left set, the
+     * flag never changes again, so no later tap can re-arm the launch effect.
+     */
+    fun onSavePickerUnavailable() {
+        releasePendingSaveClaim()
+        _uiState.value = _uiState.value.copy(
+            launchSavePicker = false,
+            errorMessage = "No app on this device can choose where to save the recording"
+        )
+    }
+
     private fun releasePendingSaveClaim() {
         pendingSaveClaim?.let(saveCoordinator::release)
         pendingSaveClaim = null

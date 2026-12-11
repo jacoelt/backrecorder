@@ -489,6 +489,32 @@ class MainViewModelSaveTest {
     }
 
     @Test
+    fun `a picker that cannot open frees Save and reports it (issue 138)`() = runTest {
+        givenSaveablePickerFlow()
+
+        val viewModel = buildViewModel()
+        viewModel.requestSave()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.launchSavePicker)
+
+        viewModel.onSavePickerUnavailable()
+
+        val state = viewModel.uiState.value
+        assertFalse("a launch that threw must disarm the effect", state.launchSavePicker)
+        assertEquals(
+            "No app on this device can choose where to save the recording",
+            state.errorMessage
+        )
+
+        viewModel.requestSave()
+        advanceUntilIdle()
+        assertTrue(
+            "a later tap must re-arm the launch, which also proves the claim was given back",
+            viewModel.uiState.value.launchSavePicker
+        )
+    }
+
+    @Test
     fun `cancelling the picker frees Save for the next tap (issue 111)`() = runTest {
         givenSaveablePickerFlow()
 
