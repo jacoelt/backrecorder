@@ -25,3 +25,4 @@ google-services.json
 
 # /device-debug run artefacts (logs, screenshots, reports) - not repository content
 .claude/device-debug-reports/
+.claude/testing-plans/
