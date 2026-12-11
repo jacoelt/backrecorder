@@ -46,6 +46,12 @@ class NotificationContentIntentTest {
             scenario.moveToState(Lifecycle.State.RESUMED)
             val launched = liveMainActivities().single()
 
+            // Backgrounded first, so that waiting for a resumed activity is a wait for the intent
+            // to be delivered. Sent while it is already resumed, the wait is satisfied by the
+            // activity that is on screen before the tap, and the assertions below run against a
+            // second instance that has not been created yet.
+            scenario.moveToState(Lifecycle.State.CREATED)
+
             mainActivityPendingIntent(appContext).send()
 
             runBlocking {

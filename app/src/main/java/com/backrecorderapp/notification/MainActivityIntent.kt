@@ -11,10 +11,14 @@ import com.backrecorderapp.MainActivity
  * models, which a Back press then slides off to reveal the first (#139).
  *
  * The pair is deliberate. `SINGLE_TOP` covers the common case in this single-activity app, where
- * `MainActivity` is the top of the task; `CLEAR_TOP` is what reuses the instance when something
- * else sits above it — a SAF picker, Play's purchase sheet, Drive's consent screen. `CLEAR_TOP`
- * without `SINGLE_TOP` would destroy and recreate a default-launch-mode activity instead of
- * delivering `onNewIntent`, which loses exactly the state this exists to keep.
+ * `MainActivity` is the top of the task; `CLEAR_TOP` reaches it when something else sits above it
+ * — and reaches it *by finishing* that activity. An activity started for a result lives in this
+ * task, so a tap over the SAF picker, Play's purchase sheet or Drive's consent screen cancels
+ * that sheet, which every one of those paths already handles as an ordinary Back. The trade is
+ * deliberate: without `CLEAR_TOP` the tap would stack a second `MainActivity` over the sheet,
+ * which is the defect this exists to prevent. `CLEAR_TOP` without `SINGLE_TOP` would destroy and
+ * recreate a default-launch-mode activity instead of delivering `onNewIntent`, which loses
+ * exactly the state this exists to keep.
  */
 internal const val MAIN_ACTIVITY_CONTENT_FLAGS =
     Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
