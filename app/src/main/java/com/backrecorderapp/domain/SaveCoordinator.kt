@@ -60,8 +60,14 @@ class SaveCoordinator @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
 
-    private companion object {
-        const val TAG = "SaveCoordinator"
+    companion object {
+        private const val TAG = "SaveCoordinator"
+
+        /**
+         * Shown for a throw out of `getSegmentsInRange` or `checkSaveAccess`, wherever it is
+         * caught: the view model's preflight runs the same two calls before the picker (#137),
+         * and one message for one failure keeps the two from drifting apart.
+         */
         const val UNEXPECTED_FAILURE = "Could not save the recording"
     }
 

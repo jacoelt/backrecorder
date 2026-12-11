@@ -3,6 +3,7 @@ package com.backrecorderapp.ui.main
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.backrecorderapp.analytics.Analytics
@@ -28,6 +29,7 @@ import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +43,7 @@ import java.io.File
 import javax.inject.Inject
 
 private const val MINUTE_MS = 60_000L
+private const val TAG = "MainViewModel"
 
 private data class WaveformFrame(
     val segments: List<SegmentEntity>,
@@ -520,6 +523,18 @@ class MainViewModel @Inject constructor(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The two calls above reach Room and DataStore, and this is a bare `launch`: an
+                // escaping throw reached `viewModelScope`'s handler and killed the app before the
+                // picker was ever asked for (#137). Raw SQLite or DataStore text means nothing to
+                // the person reading the message, so this is the same wording a throw one step
+                // later - out of the same two calls, inside the coordinator - already shows.
+                Log.e(TAG, "Save preflight failed", e)
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = SaveCoordinator.UNEXPECTED_FAILURE
+                )
             } finally {
                 if (!pickerRequested) releasePendingSaveClaim()
             }

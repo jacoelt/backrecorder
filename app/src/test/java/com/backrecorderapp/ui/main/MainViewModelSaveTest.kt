@@ -612,6 +612,41 @@ class MainViewModelSaveTest {
         assertNotNull(saveCoordinator.tryClaim())
     }
 
+    /**
+     * The preflight's two calls reach Room and DataStore, and it ran in a bare `launch`: a throw
+     * from either escaped the coroutine and killed the app before the picker was ever asked for
+     * (issue 137).
+     */
+    @Test
+    fun `a segment query that throws in the preflight is reported, not fatal (issue 137)`() =
+        runTest {
+            coEvery { segmentManager.getSegmentsInRange(any(), any()) } throws IOException("boom")
+
+            val viewModel = buildViewModel()
+            viewModel.requestSave()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.launchSavePicker)
+            assertEquals("Could not save the recording", viewModel.uiState.value.errorMessage)
+            assertNotNull("a thrown preflight must give the slot back", saveCoordinator.tryClaim())
+        }
+
+    @Test
+    fun `a gate check that throws in the preflight is reported, not fatal (issue 137)`() = runTest {
+        coEvery { segmentManager.getSegmentsInRange(any(), any()) } returns
+            listOf(mockk<SegmentEntity>(relaxed = true))
+        coEvery { subscriptionGate.checkSaveAccess(any(), any()) } throws IOException("boom")
+
+        val viewModel = buildViewModel()
+        viewModel.requestSave()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.launchSavePicker)
+        assertFalse(viewModel.uiState.value.showUpgradeDialog)
+        assertEquals("Could not save the recording", viewModel.uiState.value.errorMessage)
+        assertNotNull("a thrown preflight must give the slot back", saveCoordinator.tryClaim())
+    }
+
     /** A refusal that arrives after the picker ran must not leave its 0-byte file behind. */
     @Test
     fun `a save refused while one is in flight deletes the file its picker created`() = runTest {
