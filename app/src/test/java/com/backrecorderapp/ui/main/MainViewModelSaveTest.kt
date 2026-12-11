@@ -650,12 +650,14 @@ class MainViewModelSaveTest {
         assertFalse(viewModel.uiState.value.showUpgradeDialog)
         assertEquals("Could not save the recording", viewModel.uiState.value.errorMessage)
         assertNotNull("a thrown preflight must give the slot back", saveCoordinator.tryClaim())
+        verify(exactly = 1) { crashReporter.recordNonFatal(any(), "save_failed") }
     }
 
     /**
-     * Teardown cancels the preflight mid-call, and a cancellation caught as an ordinary failure
-     * would both break the cancellation chain and leave a failure message on a screen the user
-     * never saw fail.
+     * Teardown is simulated by having the segment query throw `CancellationException`, rather
+     * than by cancelling the scope. A cancellation caught as an ordinary failure would both
+     * break the cancellation chain and leave a failure message on a screen the user never saw
+     * fail.
      */
     @Test
     fun `a cancelled preflight is not reported as a failure (issue 137)`() = runTest {
