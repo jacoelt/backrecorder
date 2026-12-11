@@ -531,9 +531,9 @@ class MainViewModel @Inject constructor(
                 // The two calls above reach Room and DataStore, and this is a bare `launch`:
                 // `viewModelScope` installs no handler, so an escaping throw went to the thread's
                 // uncaught-exception handler and killed the app before the picker was ever asked
-                // for (#137). Raw SQLite or DataStore text means nothing to
-                // the person reading the message, so this is the same wording a throw one step
-                // later - out of the same two calls, inside the coordinator - already shows.
+                // for (#137). Raw SQLite or DataStore text means nothing to the person reading
+                // the message, so this is the same wording a throw one step later - out of the
+                // same two calls, inside the coordinator - already shows.
                 //
                 // The non-fatal is not decoration: catching this throw takes it out of
                 // Crashlytics, which saw it as a fatal while it crashed the app, so logging
