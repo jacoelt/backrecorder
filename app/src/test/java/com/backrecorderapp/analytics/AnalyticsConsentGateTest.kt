@@ -12,9 +12,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,11 +75,29 @@ class AnalyticsConsentGateTest {
     @Test
     fun `an unreadable preferences file reads as denied`() = runTest {
         val unreadable = flow<Boolean> { throw IOException("corrupt") }
-        AnalyticsConsentGate(repositoryOver(unreadable), tracker, this).start()
+        AnalyticsConsentGate(repositoryOver(unreadable), tracker, backgroundScope).start()
 
-        advanceUntilIdle()
+        // The read keeps being retried, so the scheduler never goes idle: advance a fixed span
+        // rather than running to completion.
+        advanceTimeBy(RETRY_SETTLE_MS)
 
         assertEquals(listOf(false), tracker.collectionStates)
+    }
+
+    @Test
+    fun `a consent change made after a read failure still reaches the tracker`() = runTest {
+        val stored = MutableStateFlow(false)
+        var attempts = 0
+        val flaky = flow {
+            if (attempts++ < 5) throw IOException("corrupt") else emitAll(stored)
+        }
+        AnalyticsConsentGate(repositoryOver(flaky), tracker, backgroundScope).start()
+
+        advanceTimeBy(RETRY_SETTLE_MS)
+        stored.value = true
+        advanceTimeBy(RETRY_SETTLE_MS)
+
+        assertEquals(listOf(false, true), tracker.collectionStates)
     }
 
     @Test
@@ -96,5 +115,9 @@ class AnalyticsConsentGateTest {
         ).start()
 
         assertTrue(escaped.isEmpty())
+    }
+
+    private companion object {
+        const val RETRY_SETTLE_MS = 60_000L
     }
 }

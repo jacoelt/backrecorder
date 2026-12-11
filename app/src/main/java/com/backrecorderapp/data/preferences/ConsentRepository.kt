@@ -1,11 +1,9 @@
 package com.backrecorderapp.data.preferences
 
 import android.util.Log
-import kotlinx.coroutines.delay
+import com.backrecorderapp.util.retryIndefinitely
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.retryWhen
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -17,8 +15,9 @@ import javax.inject.Singleton
  *
  * The consent flows read as denied when DataStore cannot be read, for the reason
  * [ComplimentaryAccessStore] spells out: they are collected on the application scope, where an
- * uncaught throw kills the process, and a bare `catch` would end that collection for good, so a
- * later change in Settings would silently stop taking effect.
+ * uncaught throw kills the process. The degraded value does not end the collection, though -
+ * [retryIndefinitely] keeps re-subscribing behind it, because a gate that stopped reading would
+ * leave a later change in Settings silently without effect until the app was restarted.
  */
 @Singleton
 class ConsentRepository @Inject constructor(
@@ -26,8 +25,6 @@ class ConsentRepository @Inject constructor(
 ) {
     private companion object {
         const val TAG = "ConsentRepository"
-        const val READ_RETRIES = 3L
-        const val READ_RETRY_DELAY_MS = 1_000L
     }
 
     val diagnostics: Flow<Boolean> = appPreferences.diagnosticsConsent.deniedOnReadFailure()
@@ -44,15 +41,12 @@ class ConsentRepository @Inject constructor(
     suspend fun setMarketing(consent: Boolean) = appPreferences.setMarketingConsent(consent)
 
     private fun Flow<Boolean>.deniedOnReadFailure(): Flow<Boolean> = this
-        .retryWhen { e, attempt ->
-            (e is IOException && attempt < READ_RETRIES).also { retrying ->
-                if (retrying) delay(READ_RETRY_DELAY_MS)
+        .retryIndefinitely(
+            retryable = { it is IOException },
+            onPersistentFailure = { e ->
+                Log.e(TAG, "Could not read privacy consent; treating it as denied", e)
+                emit(false)
             }
-        }
-        .catch { e ->
-            if (e !is IOException) throw e
-            Log.e(TAG, "Could not read privacy consent; treating it as denied", e)
-            emit(false)
-        }
+        )
         .distinctUntilChanged()
 }
