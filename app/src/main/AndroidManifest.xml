@@ -36,7 +36,13 @@
         android:theme="@style/Theme.BackRecorder"
         tools:targetApi="36">
 
-        <!-- At targetSdk 36, on Android 16+ devices, back arrives only through
+        <!-- singleTop backs up the flags the notification content intents carry (#139). It is not
+             redundant with them: a PendingIntent outlives an app update, and FLAG_UPDATE_CURRENT
+             replaces only the extras of a matching one, never its Intent flags - so an install
+             upgrading from a flagless build goes on using that old flagless intent for as long as
+             that PendingIntent lives.
+
+             At targetSdk 36, on Android 16+ devices, back arrives only through
              OnBackInvokedCallback: onBackPressed() is not called and KEYCODE_BACK is not
              dispatched. AndroidX's OnBackPressedDispatcher registers for it only with this
              flag on, and "false" is still a documented opt-out at this target - so it is
@@ -45,6 +51,7 @@
             android:name=".MainActivity"
             android:enableOnBackInvokedCallback="true"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.BackRecorder">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
