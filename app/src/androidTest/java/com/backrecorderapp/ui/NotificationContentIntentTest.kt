@@ -16,10 +16,10 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Every notification in this app opens the UI through the same content intent, and tapping one
@@ -44,32 +44,32 @@ class NotificationContentIntentTest {
     fun aNotificationTapReusesTheRunningActivity() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.moveToState(Lifecycle.State.RESUMED)
-            val launched = liveMainActivities().single()
 
-            // Backgrounded first, so that waiting for a resumed activity is a wait for the intent
-            // to be delivered. Sent while it is already resumed, the wait is satisfied by the
-            // activity that is on screen before the tap, and the assertions below run against a
-            // second instance that has not been created yet.
-            scenario.moveToState(Lifecycle.State.CREATED)
+            // The wait is for `onNewIntent`, which is the delivery this fix is about, and not for
+            // a lifecycle state: reusing the instance is exactly what makes the activity *not*
+            // change state, so every state-based wait is either already satisfied before the tap
+            // or waiting on something that correctly never happens. Reaching a second instance
+            // instead leaves this listener - registered on the first - silent until the timeout.
+            val reusedTheRunningInstance = AtomicBoolean(false)
+            scenario.onActivity { activity ->
+                activity.addOnNewIntentListener { reusedTheRunningInstance.set(true) }
+            }
 
             mainActivityPendingIntent(appContext).send()
 
             runBlocking {
-                awaitUntil("MainActivity never came back to the foreground") {
-                    resumedMainActivity() != null
+                awaitUntil("the running MainActivity was never given the notification's intent") {
+                    reusedTheRunningInstance.get()
                 }
             }
 
             assertEquals(1, liveMainActivities().size)
-            assertSame(launched, resumedMainActivity())
         }
     }
 
     /** Every `MainActivity` the process is holding, destroyed ones aside. */
     private fun liveMainActivities(): List<Activity> =
         (Stage.values().toList() - Stage.DESTROYED).flatMap(::mainActivitiesIn)
-
-    private fun resumedMainActivity(): Activity? = mainActivitiesIn(Stage.RESUMED).singleOrNull()
 
     private fun mainActivitiesIn(stage: Stage): List<Activity> {
         lateinit var activities: List<Activity>
