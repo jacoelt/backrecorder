@@ -5,6 +5,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,7 +37,7 @@ class FlowRetryTest {
     }
 
     @Test
-    fun `the fallback runs once per failure streak and is re-armed by a recovery`() = runTest {
+    fun `the fallback runs once per collection, not once per failure`() = runTest {
         val upstream = MutableStateFlow("value")
         val fallbacks = mutableListOf<Throwable>()
         var attempts = 0
@@ -58,7 +60,24 @@ class FlowRetryTest {
             cancelAndIgnoreRemainingEvents()
         }
 
-        assertEquals(2, fallbacks.size)
+        assertEquals(1, fallbacks.size)
+    }
+
+    @Test
+    fun `an upstream that emits before failing still reaches the fallback`() = runTest {
+        val fallbacks = mutableListOf<Throwable>()
+        val emitThenFail = flow {
+            emit("cached")
+            throw IOException("unreadable")
+        }
+
+        val collection = backgroundScope.launch {
+            emitThenFail.retryIndefinitely(onPersistentFailure = { fallbacks += it }).collect {}
+        }
+        advanceTimeBy(SETTLE_MS)
+        collection.cancel()
+
+        assertEquals(1, fallbacks.size)
     }
 
     @Test
@@ -79,5 +98,9 @@ class FlowRetryTest {
         assertEquals(8_000L, retryDelayMs(3))
         assertEquals(60_000L, retryDelayMs(6))
         assertEquals(60_000L, retryDelayMs(Long.MAX_VALUE))
+    }
+
+    private companion object {
+        const val SETTLE_MS = 60_000L
     }
 }

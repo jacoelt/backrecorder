@@ -4,54 +4,47 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 
+// Three quick attempts cover a read that loses a race with a write; past that the store is
+// genuinely unwell and the caller is told so.
 private const val BURST_RETRIES = 3L
 private const val INITIAL_RETRY_DELAY_MS = 1_000L
 private const val MAX_RETRY_DELAY_MS = 60_000L
-private const val MAX_BACKOFF_SHIFT = 6
+
+// Clamps the shift itself, not just the result: `1_000L shl 64` wraps to a negative value, which
+// `coerceAtMost` would hand back as the delay.
+private const val MAX_BACKOFF_SHIFT = 6L
 
 /**
- * Re-subscribes to this flow after a failure, for as long as the collector lives, with a capped
- * exponential backoff. [onPersistentFailure] runs once per failure streak, when the streak
- * outlasts the first [BURST_RETRIES] quick attempts, and may emit a fallback value.
+ * Re-subscribes to this flow after a failure, for as long as the collector lives, with an
+ * exponential backoff capped at [MAX_RETRY_DELAY_MS]. [onPersistentFailure] runs once, when the
+ * failures outlast the first [BURST_RETRIES] quick attempts, and may emit a fallback value.
  *
- * A plain `catch` is **terminal**, and that is the defect this replaces (#156). These flows are
- * collected exactly once, on the never-cancelled application scope, so a completed collection
- * means the consent gate, user property or crash key never sees another value for the life of the
- * process - a choice the user then makes in Settings silently stops taking effect, with no way
- * back short of a restart. Emitting the fallback from `retryWhen`'s own collector is what lets the
- * degraded value and the continued retrying be one operator instead of a `catch` that ends it.
+ * A plain `catch` is **terminal**, and that is what this replaces (#156): a collector that is
+ * never cancelled — anything collecting for the life of the process — stops seeing values
+ * entirely once its flow completes, so a choice the user makes afterwards silently has no effect
+ * until the app is restarted.
  *
- * The streak counter is per collection rather than `retryWhen`'s own `attempt`, which never resets:
- * without that, a flow that recovered and later failed again would skip the fallback emission and
- * go straight to the longest backoff.
+ * The count comes from `retryWhen`'s own `attempt`, which upstream emissions never reset. That is
+ * deliberate: an upstream that emits a cached value and *then* fails on every subscription would
+ * otherwise sit at the backoff floor forever, re-subscribing once a second and never reaching
+ * [onPersistentFailure] — so the fallback would never be emitted and nothing would be logged.
  */
 fun <T> Flow<T>.retryIndefinitely(
     retryable: (Throwable) -> Boolean = { true },
     onPersistentFailure: suspend FlowCollector<T>.(Throwable) -> Unit = {}
-): Flow<T> = flow {
-    var consecutiveFailures = 0L
-    emitAll(
-        this@retryIndefinitely
-            .onEach { consecutiveFailures = 0L }
-            .retryWhen { cause, _ ->
-                // Cancellation reaches the predicate like any other throwable; retrying it would
-                // fight the scope that is shutting this collection down.
-                if (cause is CancellationException || !retryable(cause)) {
-                    return@retryWhen false
-                }
-                if (consecutiveFailures == BURST_RETRIES) onPersistentFailure(cause)
-                delay(retryDelayMs(consecutiveFailures))
-                consecutiveFailures++
-                true
-            }
-    )
+): Flow<T> = retryWhen { cause, attempt ->
+    // Cancellation reaches the predicate like any other throwable; retrying it would fight the
+    // scope that is shutting this collection down.
+    if (cause is CancellationException || !retryable(cause)) {
+        return@retryWhen false
+    }
+    if (attempt == BURST_RETRIES) onPersistentFailure(cause)
+    delay(retryDelayMs(attempt))
+    true
 }
 
-internal fun retryDelayMs(consecutiveFailures: Long): Long =
-    (INITIAL_RETRY_DELAY_MS shl consecutiveFailures.coerceAtMost(MAX_BACKOFF_SHIFT.toLong()).toInt())
+internal fun retryDelayMs(attempt: Long): Long =
+    (INITIAL_RETRY_DELAY_MS shl attempt.coerceAtMost(MAX_BACKOFF_SHIFT).toInt())
         .coerceAtMost(MAX_RETRY_DELAY_MS)
