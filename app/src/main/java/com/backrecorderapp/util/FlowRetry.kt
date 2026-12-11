@@ -6,8 +6,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.retryWhen
 
-// Three quick attempts cover a read that loses a race with a write; past that the store is
-// genuinely unwell and the caller is told so.
+// Three quick attempts - at 1s, 2s and 4s - cover a read that loses a race with a write. Past
+// those the store is genuinely unwell, so the caller is told on the fourth failure, about 7s in.
 private const val BURST_RETRIES = 3L
 private const val INITIAL_RETRY_DELAY_MS = 1_000L
 private const val MAX_RETRY_DELAY_MS = 60_000L
