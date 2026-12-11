@@ -313,6 +313,7 @@ class MainViewModelWaveformTest {
             mockk(relaxed = true),
             mockk(relaxed = true),
             analytics,
+            NoOpCrashReporter,
             liveWaveform
         )
     }
