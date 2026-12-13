@@ -104,9 +104,9 @@ fun DisclaimerScreen(
                     },
                     enabled = hasScrolledToBottom,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    )
+                    colors = acceptButtonColors(MaterialTheme.colorScheme).let {
+                        ButtonDefaults.buttonColors(containerColor = it.container, contentColor = it.content)
+                    }
                 ) {
                     Text(
                         text = stringResource(R.string.disclaimer_accept),
