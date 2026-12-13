@@ -473,7 +473,9 @@ class MainViewModel @Inject constructor(
      * so a throw killed the app (#192). Each is caught on its own rather than around the whole
      * toggle: the recovery flag is written *before* `RecordingService.start`, and a failure there
      * used to cost the user the recording they had just asked for - losing crash-recovery restart
-     * for one session is the smaller harm. No message is shown, since the recording itself did
+     * for one session is the smaller harm. On Stop the opposite failure leaves the flag set, so
+     * `BootReceiver` restarts recording once at the next boot; that is accepted too, and the
+     * non-fatal is what surfaces it. No message is shown, since the recording itself did
      * what the tap asked; the non-fatal is what keeps a DataStore failing in the field visible,
      * because catching it takes it out of Crashlytics' fatals.
      */

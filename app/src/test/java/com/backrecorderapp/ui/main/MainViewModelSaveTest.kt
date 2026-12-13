@@ -874,6 +874,8 @@ class MainViewModelSaveTest {
             advanceUntilIdle()
 
             verify(exactly = 0) { crashReporter.recordNonFatal(any(), any()) }
+            verify(exactly = 0) { RecordingService.start(any()) }
+            verify(exactly = 0) { analytics.recordingStarted() }
         } finally {
             unmockkObject(RecordingService.Companion)
         }
