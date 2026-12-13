@@ -334,7 +334,7 @@ class MainViewModel @Inject constructor(
 
     /** Opening the guide and dismissing the tip both answer it: it is offered once. */
     fun answerKeepAliveTip() {
-        viewModelScope.launch { appPreferences.setKeepAliveTipAnswered() }
+        viewModelScope.launch { writePreference("keep-alive tip") { appPreferences.setKeepAliveTipAnswered() } }
     }
 
     /**
@@ -458,13 +458,33 @@ class MainViewModel @Inject constructor(
             val isCurrentlyRecording = _uiState.value.isRecording
             if (isCurrentlyRecording) {
                 RecordingService.stop(context)
-                appPreferences.setWasRecordingBeforeShutdown(false)
+                writePreference("recovery flag") { appPreferences.setWasRecordingBeforeShutdown(false) }
             } else {
-                appPreferences.setWasRecordingBeforeShutdown(true)
+                writePreference("recovery flag") { appPreferences.setWasRecordingBeforeShutdown(true) }
                 RecordingService.start(context)
                 analytics.recordingStarted()
-                appPreferences.raiseKeepAliveTipOnce()
+                writePreference("keep-alive tip") { appPreferences.raiseKeepAliveTipOnce() }
             }
+        }
+    }
+
+    /**
+     * These writes reach DataStore from a bare `viewModelScope.launch`, which installs no handler,
+     * so a throw killed the app (#192). Each is caught on its own rather than around the whole
+     * toggle: the recovery flag is written *before* `RecordingService.start`, and a failure there
+     * used to cost the user the recording they had just asked for - losing crash-recovery restart
+     * for one session is the smaller harm. No message is shown, since the recording itself did
+     * what the tap asked; the non-fatal is what keeps a DataStore failing in the field visible,
+     * because catching it takes it out of Crashlytics' fatals.
+     */
+    private suspend fun writePreference(what: String, write: suspend () -> Unit) {
+        try {
+            write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not store the $what", e)
+            crashReporter.recordNonFatal(e, "preference_write_failed")
         }
     }
 
