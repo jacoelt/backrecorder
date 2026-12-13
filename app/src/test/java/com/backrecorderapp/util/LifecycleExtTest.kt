@@ -1,4 +1,4 @@
-package com.backrecorderapp.ui.components
+package com.backrecorderapp.util
 
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -21,7 +21,7 @@ import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class RunOnceWhileStartedTest {
+class LifecycleExtTest {
 
     private val dispatcher = StandardTestDispatcher()
     private lateinit var lifecycle: LifecycleRegistry
@@ -30,7 +30,7 @@ class RunOnceWhileStartedTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         lifecycle = LifecycleRegistry.createUnsafe(object : LifecycleOwner {
-            override val lifecycle: Lifecycle get() = this@RunOnceWhileStartedTest.lifecycle
+            override val lifecycle: Lifecycle get() = this@LifecycleExtTest.lifecycle
         })
         lifecycle.currentState = Lifecycle.State.CREATED
     }
@@ -96,6 +96,26 @@ class RunOnceWhileStartedTest {
         move(Lifecycle.State.CREATED)
         move(Lifecycle.State.STARTED)
         assertEquals(2, attempts)
+    }
+
+    @Test
+    fun destroyedMidShowReturnsWithoutFinishingIt() = runTest(dispatcher) {
+        move(Lifecycle.State.STARTED)
+        var attempts = 0
+        var dismissed = false
+        val job = launch {
+            lifecycle.runOnceWhileStarted {
+                attempts++
+                CompletableDeferred<Unit>().await()
+                dismissed = true
+            }
+        }
+        runCurrent()
+
+        move(Lifecycle.State.DESTROYED)
+        assertEquals(1, attempts)
+        assertFalse(dismissed)
+        assertTrue(job.isCompleted)
     }
 
     @Test

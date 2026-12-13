@@ -1,4 +1,4 @@
-package com.backrecorderapp.ui.components
+package com.backrecorderapp.util
 
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -17,6 +17,8 @@ suspend fun Lifecycle.runOnceWhileStarted(block: suspend () -> Unit) = coroutine
     val finished = CompletableDeferred<Unit>()
     val runner = launch {
         repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // repeatOnLifecycle reruns this on every start until runner.cancel() lands; a restart in
+            // that gap must not show it twice.
             if (finished.isCompleted) return@repeatOnLifecycle
             block()
             finished.complete(Unit)

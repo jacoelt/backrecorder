@@ -69,12 +69,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.backrecorderapp.R
 import com.backrecorderapp.domain.BlockReason
 import com.backrecorderapp.ui.components.PlanChooserDialog
-import com.backrecorderapp.ui.components.runOnceWhileStarted
 import com.backrecorderapp.ui.components.UpgradeButton
 import com.backrecorderapp.ui.components.WaveformView
 import com.backrecorderapp.util.TimeUtils
 import com.backrecorderapp.util.findActivity
 import com.backrecorderapp.util.messageRes
+import com.backrecorderapp.util.runOnceWhileStarted
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
