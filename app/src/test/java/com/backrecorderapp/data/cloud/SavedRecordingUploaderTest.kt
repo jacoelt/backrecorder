@@ -539,8 +539,9 @@ class SavedRecordingUploaderTest {
 
         // The remaining attempts would have gone out over cellular against the user's setting.
         coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
-        // Nor is the copy probed for: with no transport the request cannot answer, and a doomed
-        // one holds the upload lock for the whole connect timeout before the user hears anything.
+        // Nor is the copy probed for: the transport does not return within
+        // TRANSPORT_RETURN_TIMEOUT_MS, and a probe without one would hold the upload lock for the
+        // whole connect timeout before the user hears anything.
         coVerify(exactly = 0) { driveCloudStorage.findSavedRecording(any()) }
         // Losing the transport is not a choice the user made, so they are still told.
         assertEquals(1, reported.size)
@@ -613,7 +614,65 @@ class SavedRecordingUploaderTest {
         advanceUntilIdle()
         collector.cancel()
         assertEquals(1, reported.size)
+        coVerify(exactly = 0) { driveCloudStorage.findSavedRecording(any()) }
     }
+
+    @Test
+    fun `says nothing when the last attempt loses the transport and the copy had landed`() =
+        runTest {
+            var attempts = 0
+            coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+                attempts++
+                if (attempts == SavedRecordingUploader.MAX_ATTEMPTS) {
+                    every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns
+                        false
+                    launch {
+                        delay(15_000)
+                        every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns
+                            true
+                    }
+                }
+                throw RuntimeException("connection reset after the bytes were accepted")
+            }
+            var probes = 0
+            coEvery { driveCloudStorage.findSavedRecording(any()) } answers {
+                probes++
+                if (probes < SavedRecordingUploader.MAX_ATTEMPTS) null else "drive-id"
+            }
+            val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+            val reported = withFailureCollector(uploader) {
+                uploader.enqueue(sourceFile(), "My Recording.m4a")
+            }
+
+            assertEquals(SavedRecordingUploader.MAX_ATTEMPTS, attempts)
+            assertEquals("two in-attempt probes, then the final one", 3, probes)
+            assertTrue("the copy is on Drive, so there is nothing to report", reported.isEmpty())
+        }
+
+    @Test
+    fun `says nothing when the user turns uploads off while waiting for the transport`() =
+        runTest {
+            val mode = MutableStateFlow(CloudUploadMode.WIFI_ONLY)
+            every { appPreferences.cloudUploadMode } returns mode
+            coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+                every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+                throw RuntimeException("transient")
+            }
+            val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+            val reported = withFailureCollector(uploader) {
+                uploader.enqueue(sourceFile(), "My Recording.m4a")
+                launch {
+                    delay(15_000)
+                    mode.value = CloudUploadMode.OFF
+                }
+            }
+
+            assertTrue("declining the copy must be silent", reported.isEmpty())
+            verify(exactly = 0) { uploadFailureNotifier.notifyUploadFailed(any()) }
+            coVerify(exactly = 0) { driveCloudStorage.findSavedRecording(any()) }
+        }
 
     /**
      * Turning uploads off mid-retry is the user declining the copy, so it ends silently - unlike

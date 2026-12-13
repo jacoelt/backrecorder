@@ -282,6 +282,8 @@ class SavedRecordingUploader @Inject constructor(
         if (awaitTransport() && uploadMutex.withLock { alreadyOnDrive(runId) } != null) {
             return
         }
+        // Turning uploads off during that wait is the user declining the copy, as between attempts.
+        if (appPreferences.cloudUploadMode.first() == CloudUploadMode.OFF) return
 
         crashReporter.recordNonFatal(
             IllegalStateException("Saved-recording upload failed after retries"),
