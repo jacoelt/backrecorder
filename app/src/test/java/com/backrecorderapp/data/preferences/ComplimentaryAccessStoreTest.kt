@@ -194,7 +194,9 @@ class ComplimentaryAccessStoreTest {
     fun `the grant is read again once a persistently failing store recovers`() = runTest {
         val file = fileStore("persistent-then-recovers")
         assertEquals(RedeemResult.ACCEPTED, store(file).redeem(issued))
-        val flaky = failingFirst(times = 6, delegate = file)
+        // FlowRetry backs off 1/2/4/8/16/32 s, so six failures land at 0, 1, 3, 7, 15 and 31 s:
+        // 10 s is past the fallback (the BURST_RETRIES-th retry) but before recovery at 63 s.
+        val flaky = FailingFirst(6, file)
 
         val subject = ComplimentaryAccessStore(flaky, sharedClockScope(), acceptingBoth)
 
@@ -215,8 +217,9 @@ class ComplimentaryAccessStoreTest {
         CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
 
     /**
-     * Fails the first collection of `data` and delegates every later one. The counter is per
-     * [DataStore] rather than per collector because `retryWhen` re-collects the same upstream.
+     * Fails the first [failuresLeft] collections of `data` and delegates every later one. The
+     * counter is per [DataStore] rather than per collector because the retry re-collects the same
+     * upstream.
      */
     private class FailingFirst(
         var failuresLeft: Int,
@@ -235,23 +238,6 @@ class ComplimentaryAccessStoreTest {
         ): Preferences = delegate.updateData(transform)
     }
 
-    private fun failingFirst(times: Int, delegate: DataStore<Preferences>) =
-        FailingFirst(times, delegate)
-
     private fun failingOnce(delegate: DataStore<Preferences>): DataStore<Preferences> =
-        object : DataStore<Preferences> {
-            private var failed = false
-
-            override val data: Flow<Preferences> = flow {
-                if (!failed) {
-                    failed = true
-                    throw IOException("transient")
-                }
-                emitAll(delegate.data)
-            }
-
-            override suspend fun updateData(
-                transform: suspend (Preferences) -> Preferences
-            ): Preferences = delegate.updateData(transform)
-        }
+        FailingFirst(1, delegate)
 }
