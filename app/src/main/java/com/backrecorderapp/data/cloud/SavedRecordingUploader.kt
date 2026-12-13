@@ -91,6 +91,15 @@ class SavedRecordingUploader @Inject constructor(
         private const val GRANT_RESTORE_TIMEOUT_MS = 30_000L
 
         /**
+         * How long a run that lost its transport waits for it to come back before reporting
+         * (#141). A Wi-Fi drop right after Drive commits is the case the final probe exists for;
+         * a toggle or a hand-over between access points is back well inside this.
+         */
+        internal const val TRANSPORT_RETURN_TIMEOUT_MS = 60_000L
+
+        private const val TRANSPORT_POLL_INTERVAL_MS = 2_000L
+
+        /**
          * A staged file left behind by a process death is only reclaimed by the next save or by
          * the platform clearing the cache, so each stage sweeps what an earlier one abandoned.
          */
@@ -265,15 +274,12 @@ class SavedRecordingUploader @Inject constructor(
         // The last attempt can drop the same way, or commit and then answer terminal; without
         // this the user is told the backup failed while it sits in BackRecorder/.
         //
-        // Read here rather than relying on the checks between attempts, which a break on the
-        // last attempt jumps straight past: with no transport the probe cannot answer, and a
-        // doomed request holds the lock - and every save queued behind it - for the whole
+        // A lost transport waits for its return rather than skipping the probe (#141): a Wi-Fi
+        // drop right after Drive commits is exactly the case the probe is for. The wait sits
+        // outside the lock and the probe only runs once the transport is back, because with
+        // none a doomed request holds the lock - and every save queued behind it - for the whole
         // connect timeout before the user hears anything.
-        val transportForProbe = appPreferences.cloudUploadMode.first()
-        if (transportForProbe != CloudUploadMode.OFF &&
-            isCloudNetworkAvailable(context, transportForProbe) &&
-            uploadMutex.withLock { alreadyOnDrive(runId) } != null
-        ) {
+        if (awaitTransport() && uploadMutex.withLock { alreadyOnDrive(runId) } != null) {
             return
         }
 
@@ -337,6 +343,20 @@ class SavedRecordingUploader @Inject constructor(
                 Attempt.RETRYABLE
             }
         }
+
+    /**
+     * Polled rather than driven by a network callback: the answer must be the one
+     * [isCloudNetworkAvailable] gives, which is what the sync loop and the attempts use too.
+     */
+    private suspend fun awaitTransport(): Boolean =
+        withTimeoutOrNull(TRANSPORT_RETURN_TIMEOUT_MS) {
+            var mode = appPreferences.cloudUploadMode.first()
+            while (mode != CloudUploadMode.OFF && !isCloudNetworkAvailable(context, mode)) {
+                delay(TRANSPORT_POLL_INTERVAL_MS)
+                mode = appPreferences.cloudUploadMode.first()
+            }
+            mode != CloudUploadMode.OFF
+        } ?: false
 
     /**
      * The id of a copy an earlier attempt of this run landed after all, or null.

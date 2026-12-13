@@ -547,6 +547,75 @@ class SavedRecordingUploaderTest {
     }
 
     /**
+     * Issue #141: a Wi-Fi drop right after Drive commits is the case the final probe exists for,
+     * and the one where it used to be skipped - so the user was told a backup that had landed
+     * had failed.
+     */
+    @Test
+    fun `says nothing when the transport returns and the copy turns out to have landed`() =
+        runTest {
+            coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+                every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+                throw RuntimeException("connection reset after the bytes were accepted")
+            }
+            coEvery { driveCloudStorage.findSavedRecording(any()) } returns "drive-id"
+            val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+            val reported = withFailureCollector(uploader) {
+                uploader.enqueue(sourceFile(), "My Recording.m4a")
+                launch {
+                    delay(15_000)
+                    every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns
+                        true
+                }
+            }
+
+            coVerify(exactly = 1) { driveCloudStorage.findSavedRecording(any()) }
+            assertTrue("the copy is on Drive, so there is nothing to report", reported.isEmpty())
+            verify(exactly = 0) { uploadFailureNotifier.notifyUploadFailed(any()) }
+        }
+
+    @Test
+    fun `reports when the transport returns but the copy is not on Drive`() = runTest {
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+            every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+            throw RuntimeException("transient")
+        }
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+            launch {
+                delay(15_000)
+                every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns true
+            }
+        }
+
+        coVerify(exactly = 1) { driveCloudStorage.findSavedRecording(any()) }
+        assertEquals(1, reported.size)
+    }
+
+    /** The wait is bounded: a transport that never comes back is reported, not waited on forever. */
+    @Test
+    fun `reports only once the wait for the transport has run out`() = runTest {
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+            every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+            throw RuntimeException("transient")
+        }
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val reported = mutableListOf<String>()
+        val collector = launch { uploader.uploadFailures.collect { reported += it } }
+
+        uploader.enqueue(sourceFile(), "My Recording.m4a")
+        advanceTimeBy(SavedRecordingUploader.TRANSPORT_RETURN_TIMEOUT_MS / 2)
+        assertTrue("the transport may still come back", reported.isEmpty())
+
+        advanceUntilIdle()
+        collector.cancel()
+        assertEquals(1, reported.size)
+    }
+
+    /**
      * Turning uploads off mid-retry is the user declining the copy, so it ends silently - unlike
      * losing the transport, which is not a decision they made.
      */
