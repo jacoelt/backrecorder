@@ -796,6 +796,101 @@ class MainViewModelSaveTest {
         }
     }
 
+    /**
+     * `toggleRecording` is a bare `viewModelScope.launch` and its preference writes reach
+     * DataStore: a throw used to go to the thread's uncaught-exception handler and kill the app,
+     * and a throw from the flag write *before* `RecordingService.start` meant the tap never
+     * started a recording at all (issue 192).
+     */
+    @Test
+    fun `a failed recovery-flag write still starts the recording, reported not fatal (issue 192)`() =
+        runTest {
+            mockkObject(RecordingService.Companion)
+            try {
+                every { RecordingService.start(any()) } just Runs
+                coEvery { appPreferences.setWasRecordingBeforeShutdown(any()) } throws IOException("boom")
+
+                buildViewModel().toggleRecording()
+                advanceUntilIdle()
+
+                verify(exactly = 1) { RecordingService.start(context) }
+                verify(exactly = 1) { analytics.recordingStarted() }
+                coVerify(exactly = 1) { appPreferences.raiseKeepAliveTipOnce() }
+                verify(exactly = 1) { crashReporter.recordNonFatal(any(), "preference_write_failed") }
+            } finally {
+                unmockkObject(RecordingService.Companion)
+            }
+        }
+
+    @Test
+    fun `a failed keep-alive tip write after starting is reported, not fatal (issue 192)`() =
+        runTest {
+            mockkObject(RecordingService.Companion)
+            try {
+                every { RecordingService.start(any()) } just Runs
+                coEvery { appPreferences.raiseKeepAliveTipOnce() } throws IOException("boom")
+
+                buildViewModel().toggleRecording()
+                advanceUntilIdle()
+
+                verify(exactly = 1) { RecordingService.start(context) }
+                verify(exactly = 1) { crashReporter.recordNonFatal(any(), "preference_write_failed") }
+            } finally {
+                unmockkObject(RecordingService.Companion)
+            }
+        }
+
+    @Test
+    fun `a failed recovery-flag write still stops the recording, reported not fatal (issue 192)`() =
+        runTest {
+            mockkObject(RecordingService.Companion)
+            try {
+                every { RecordingService.isRunning } returns MutableStateFlow(true)
+                every { RecordingService.stop(any()) } just Runs
+                coEvery { appPreferences.setWasRecordingBeforeShutdown(any()) } throws IOException("boom")
+                val viewModel = buildViewModel()
+                advanceUntilIdle()
+                assertTrue(viewModel.uiState.value.isRecording)
+
+                viewModel.toggleRecording()
+                advanceUntilIdle()
+
+                verify(exactly = 1) { RecordingService.stop(context) }
+                verify(exactly = 1) { crashReporter.recordNonFatal(any(), "preference_write_failed") }
+            } finally {
+                unmockkObject(RecordingService.Companion)
+            }
+        }
+
+    @Test
+    fun `a cancelled preference write is not reported as a failure (issue 192)`() = runTest {
+        mockkObject(RecordingService.Companion)
+        try {
+            every { RecordingService.start(any()) } just Runs
+            coEvery { appPreferences.setWasRecordingBeforeShutdown(any()) } throws
+                CancellationException("scope cleared")
+
+            buildViewModel().toggleRecording()
+            advanceUntilIdle()
+
+            verify(exactly = 0) { crashReporter.recordNonFatal(any(), any()) }
+            verify(exactly = 0) { RecordingService.start(any()) }
+            verify(exactly = 0) { analytics.recordingStarted() }
+        } finally {
+            unmockkObject(RecordingService.Companion)
+        }
+    }
+
+    @Test
+    fun `a failed keep-alive answer write is reported, not fatal (issue 192)`() = runTest {
+        coEvery { appPreferences.setKeepAliveTipAnswered() } throws IOException("boom")
+
+        buildViewModel().answerKeepAliveTip()
+        advanceUntilIdle()
+
+        verify(exactly = 1) { crashReporter.recordNonFatal(any(), "preference_write_failed") }
+    }
+
     @Test
     fun `the keep-alive tip follows its stored state (issue 161)`() = runTest {
         val visible = MutableStateFlow(false)
