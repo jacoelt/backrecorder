@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -185,6 +186,28 @@ class ComplimentaryAccessStoreTest {
     }
 
     /**
+     * A failure that outlasts the quick retries degrades to not granted, and must not end the
+     * collection there: `granted` is collected once per process, so a terminal fallback left it
+     * false after the store recovered. No `advanceUntilIdle()` - the retry never lets it idle.
+     */
+    @Test
+    fun `the grant is read again once a persistently failing store recovers`() = runTest {
+        val file = fileStore("persistent-then-recovers")
+        assertEquals(RedeemResult.ACCEPTED, store(file).redeem(issued))
+        val flaky = failingFirst(times = 6, delegate = file)
+
+        val subject = ComplimentaryAccessStore(flaky, sharedClockScope(), acceptingBoth)
+
+        advanceTimeBy(10_000)
+        assertTrue("still inside the failure run", flaky.failuresLeft > 0)
+        assertFalse(subject.granted.value)
+
+        advanceTimeBy(120_000)
+        assertEquals(0, flaky.failuresLeft)
+        assertTrue(subject.granted.value)
+    }
+
+    /**
      * Shares the test's virtual clock, so the retry's backoff costs no wall-clock time, and dies
      * with the test rather than outliving it as the eagerly-started collection otherwise would.
      */
@@ -195,6 +218,26 @@ class ComplimentaryAccessStoreTest {
      * Fails the first collection of `data` and delegates every later one. The counter is per
      * [DataStore] rather than per collector because `retryWhen` re-collects the same upstream.
      */
+    private class FailingFirst(
+        var failuresLeft: Int,
+        private val delegate: DataStore<Preferences>
+    ) : DataStore<Preferences> {
+        override val data: Flow<Preferences> = flow {
+            if (failuresLeft > 0) {
+                failuresLeft--
+                throw IOException("unreadable")
+            }
+            emitAll(delegate.data)
+        }
+
+        override suspend fun updateData(
+            transform: suspend (Preferences) -> Preferences
+        ): Preferences = delegate.updateData(transform)
+    }
+
+    private fun failingFirst(times: Int, delegate: DataStore<Preferences>) =
+        FailingFirst(times, delegate)
+
     private fun failingOnce(delegate: DataStore<Preferences>): DataStore<Preferences> =
         object : DataStore<Preferences> {
             private var failed = false
