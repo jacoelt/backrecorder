@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -153,10 +154,10 @@ class ComplimentaryAccessStoreTest {
     }
 
     /**
-     * The retry half of the read, which the `catch` test above cannot reach. `catch` alone is
-     * terminal, so without `retryWhen` one transient IOException would leave `granted` false for
-     * the life of the process even though a valid grant is sitting on disk - the settings card
-     * reading "Free plan" while `isGranted()`, which collects afresh, answered true.
+     * The quick-retry half of `retryIndefinitely`, which the always-failing test above cannot
+     * reach: one transient IOException must not leave `granted` false for the life of the process
+     * while a valid grant is sitting on disk - the settings card reading "Free plan" while
+     * `isGranted()`, which collects afresh, answered true.
      */
     @Test
     fun `a transient read failure is retried rather than freezing the grant at false`() = runTest {
@@ -185,6 +186,30 @@ class ComplimentaryAccessStoreTest {
     }
 
     /**
+     * A failure that outlasts the quick retries degrades to not granted, and must not end the
+     * collection there: `granted` is collected once per process, so a terminal fallback left it
+     * false after the store recovered. No `advanceUntilIdle()` - the retry never lets it idle.
+     */
+    @Test
+    fun `the grant is read again once a persistently failing store recovers`() = runTest {
+        val file = fileStore("persistent-then-recovers")
+        assertEquals(RedeemResult.ACCEPTED, store(file).redeem(issued))
+        // FlowRetry backs off 1/2/4/8/16/32 s, so six failures land at 0, 1, 3, 7, 15 and 31 s:
+        // 10 s is past the fallback (the BURST_RETRIES-th retry) but before recovery at 63 s.
+        val flaky = FailingFirst(6, file)
+
+        val subject = ComplimentaryAccessStore(flaky, sharedClockScope(), acceptingBoth)
+
+        advanceTimeBy(10_000)
+        assertTrue("still inside the failure run", flaky.failuresLeft > 0)
+        assertFalse(subject.granted.value)
+
+        advanceTimeBy(120_000)
+        assertEquals(0, flaky.failuresLeft)
+        assertTrue(subject.granted.value)
+    }
+
+    /**
      * Shares the test's virtual clock, so the retry's backoff costs no wall-clock time, and dies
      * with the test rather than outliving it as the eagerly-started collection otherwise would.
      */
@@ -192,23 +217,27 @@ class ComplimentaryAccessStoreTest {
         CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
 
     /**
-     * Fails the first collection of `data` and delegates every later one. The counter is per
-     * [DataStore] rather than per collector because `retryWhen` re-collects the same upstream.
+     * Fails the first [failuresLeft] collections of `data` and delegates every later one. The
+     * counter is per [DataStore] rather than per collector because the retry re-collects the same
+     * upstream.
      */
-    private fun failingOnce(delegate: DataStore<Preferences>): DataStore<Preferences> =
-        object : DataStore<Preferences> {
-            private var failed = false
-
-            override val data: Flow<Preferences> = flow {
-                if (!failed) {
-                    failed = true
-                    throw IOException("transient")
-                }
-                emitAll(delegate.data)
+    private class FailingFirst(
+        var failuresLeft: Int,
+        private val delegate: DataStore<Preferences>
+    ) : DataStore<Preferences> {
+        override val data: Flow<Preferences> = flow {
+            if (failuresLeft > 0) {
+                failuresLeft--
+                throw IOException("unreadable")
             }
-
-            override suspend fun updateData(
-                transform: suspend (Preferences) -> Preferences
-            ): Preferences = delegate.updateData(transform)
+            emitAll(delegate.data)
         }
+
+        override suspend fun updateData(
+            transform: suspend (Preferences) -> Preferences
+        ): Preferences = delegate.updateData(transform)
+    }
+
+    private fun failingOnce(delegate: DataStore<Preferences>): DataStore<Preferences> =
+        FailingFirst(1, delegate)
 }
