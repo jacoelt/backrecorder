@@ -154,10 +154,10 @@ class ComplimentaryAccessStoreTest {
     }
 
     /**
-     * The retry half of the read, which the `catch` test above cannot reach. `catch` alone is
-     * terminal, so without `retryWhen` one transient IOException would leave `granted` false for
-     * the life of the process even though a valid grant is sitting on disk - the settings card
-     * reading "Free plan" while `isGranted()`, which collects afresh, answered true.
+     * The quick-retry half of `retryIndefinitely`, which the always-failing test above cannot
+     * reach: one transient IOException must not leave `granted` false for the life of the process
+     * while a valid grant is sitting on disk - the settings card reading "Free plan" while
+     * `isGranted()`, which collects afresh, answered true.
      */
     @Test
     fun `a transient read failure is retried rather than freezing the grant at false`() = runTest {
