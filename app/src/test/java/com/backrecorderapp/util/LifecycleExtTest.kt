@@ -99,6 +99,23 @@ class LifecycleExtTest {
     }
 
     @Test
+    fun restartBetweenFinishingAndTeardownDoesNotShowItTwice() = runTest(dispatcher) {
+        move(Lifecycle.State.STARTED)
+        var attempts = 0
+        val job = launch {
+            lifecycle.runOnceWhileStarted {
+                attempts++
+                lifecycle.currentState = Lifecycle.State.CREATED
+                lifecycle.currentState = Lifecycle.State.STARTED
+            }
+        }
+        runCurrent()
+
+        assertEquals(1, attempts)
+        assertTrue(job.isCompleted)
+    }
+
+    @Test
     fun destroyedMidShowReturnsWithoutFinishingIt() = runTest(dispatcher) {
         move(Lifecycle.State.STARTED)
         var attempts = 0
