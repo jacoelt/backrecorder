@@ -9,15 +9,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.di.ComplimentaryAccessDataStore
 import com.backrecorderapp.domain.ComplimentaryCodeValidator
+import com.backrecorderapp.util.retryIndefinitely
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import java.io.IOException
 import javax.inject.Inject
@@ -58,28 +56,22 @@ class ComplimentaryAccessStore @Inject constructor(
      * collected on the never-cancelled application scope - which carries a `SupervisorJob` but no
      * exception handler, so an uncaught throw there kills the process on every launch - and
      * awaited by `SubscriptionGate.isPremium()`, which sits on the save path *outside*
-     * `SaveRecordingUseCase.execute`'s error funnel. Catching here keeps the gate non-throwing,
-     * as it was before entitlement had anything on disk behind it.
+     * `SaveRecordingUseCase.execute`'s error funnel.
+     *
+     * The degraded value must not *end* the collection (#189): [granted] is collected once for the
+     * life of the process, so a terminal `catch` froze it at false - across a later successful
+     * redeem, and after DataStore recovered - while [isGranted], which collects afresh, went on
+     * answering true. The gate then granted saves while the settings card still read "Free plan".
+     * [retryIndefinitely] emits the fallback and keeps re-subscribing behind it.
      */
     private val grantedFlow: Flow<Boolean> = dataStore.data
-        .retryWhen { e, attempt ->
-            // `catch` alone would be worse than the crash it prevents: it *terminates* the
-            // collection, so one transient read error would freeze `granted` at false for the
-            // life of the process - including across a later successful redeem - while
-            // `isGranted()`, which collects afresh, went on answering true. The gate would then
-            // grant saves while the settings card still read "Free plan".
-            (e is IOException && attempt < READ_RETRIES).also { retrying ->
-                if (retrying) delay(READ_RETRY_DELAY_MS)
-            }
-        }
-        .catch { e ->
-            if (e is IOException) {
+        .retryIndefinitely(
+            retryable = { it is IOException },
+            onPersistentFailure = { e ->
                 Log.e(TAG, "Could not read the complimentary grant", e)
                 emit(emptyPreferences())
-            } else {
-                throw e
             }
-        }
+        )
         .map { prefs -> prefs[KEY_REDEEMED_DIGEST]?.let(validator::acceptsDigest) ?: false }
 
     /**
@@ -106,8 +98,6 @@ class ComplimentaryAccessStore @Inject constructor(
 
     private companion object {
         const val TAG = "ComplimentaryAccess"
-        const val READ_RETRIES = 3L
-        const val READ_RETRY_DELAY_MS = 200L
         val KEY_REDEEMED_DIGEST = stringPreferencesKey("complimentary_code_digest")
     }
 }
