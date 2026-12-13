@@ -74,6 +74,7 @@ import com.backrecorderapp.ui.components.WaveformView
 import com.backrecorderapp.util.TimeUtils
 import com.backrecorderapp.util.findActivity
 import com.backrecorderapp.util.messageRes
+import com.backrecorderapp.util.runOnceWhileStarted
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,31 +119,36 @@ fun MainScreen(
         if (uri != null) viewModel.saveRecording(uri) else viewModel.onSavePickerCancelled()
     }
 
-    // Show snackbar for messages
-    LaunchedEffect(state.errorMessage) {
-        state.errorMessage?.let {
-            snackbarHostState.showSnackbar(it)
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // The screen stays composed while stopped (Home), so a plain effect would time the snackbar
+    // out with nothing on screen and dismiss the message unseen (#193).
+    LaunchedEffect(state.errorMessage, lifecycleOwner) {
+        val message = state.errorMessage ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.runOnceWhileStarted {
+            snackbarHostState.showSnackbar(message)
             viewModel.dismissError()
         }
     }
 
-    LaunchedEffect(state.successMessage) {
-        state.successMessage?.let {
-            snackbarHostState.showSnackbar(it)
+    LaunchedEffect(state.successMessage, lifecycleOwner) {
+        val message = state.successMessage ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.runOnceWhileStarted {
+            snackbarHostState.showSnackbar(message)
             viewModel.dismissSuccess()
         }
     }
 
     // Keyed on the whole value, not its text: two failures naming the same recording must still
     // re-run this, or the dismissal below never happens and no later failure is ever shown.
-    LaunchedEffect(state.cloudUploadError) {
-        state.cloudUploadError?.let {
-            snackbarHostState.showSnackbar(it.text)
+    LaunchedEffect(state.cloudUploadError, lifecycleOwner) {
+        val error = state.cloudUploadError ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.runOnceWhileStarted {
+            snackbarHostState.showSnackbar(error.text)
             viewModel.dismissCloudUploadError()
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch { viewModel.collectLiveWaveform() }
