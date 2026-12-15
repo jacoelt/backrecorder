@@ -17,6 +17,7 @@ FIXED_SIZE_IMAGES = {
 EXTENSIONS = {".png", ".jpg", ".jpeg"}
 MIN_SCREENSHOTS, MAX_SCREENSHOTS = 2, 8
 MAX_BYTES = 8 * 1024 * 1024
+MAX_ICON_BYTES = 1024 * 1024
 MIN_SIDE, MAX_SIDE = 320, 3840
 
 JPEG_SOF_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
@@ -91,6 +92,8 @@ def check_locale(images, failures):
             continue
         if tuple(dims) != expected:
             failures.append(f"{path}: {dims[0]}x{dims[1]}, Play needs {expected[0]}x{expected[1]}")
+        if path.stem == "icon" and (path.suffix.lower() != ".png" or path.stat().st_size > MAX_ICON_BYTES):
+            failures.append(f"{path}: Play needs the icon as a PNG of at most 1024 KB")
         print(f"{path}: {dims[0]}x{dims[1]}")
 
     for path in sorted(p for p in images.iterdir() if p.is_dir()):

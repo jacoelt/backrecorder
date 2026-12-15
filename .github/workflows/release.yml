@@ -99,9 +99,10 @@ jobs:
 
   # Screenshots go public with the build that has the features they show, so only a
   # production release that reaches users publishes them (#221); a draft leaves them alone.
+  # It uploads main's images, so only a release dispatched from main may publish them.
   listing-images:
     needs: release
-    if: github.event.inputs.track == 'production' && github.event.inputs.status != 'draft'
+    if: github.event.inputs.track == 'production' && github.event.inputs.status != 'draft' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read

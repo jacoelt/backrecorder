@@ -65,6 +65,16 @@ try {
     Invoke-Adb pull $remote $temporary | Out-Null
     Invoke-Adb shell rm $remote | Out-Null
 
+    # A `wm size` override can pass the check above while screencap still returns the
+    # physical size, so the captured file itself is what decides.
+    [int[]]$header = [IO.File]::ReadAllBytes($temporary)[16..23]
+    $width = ($header[0] -shl 24) -bor ($header[1] -shl 16) -bor ($header[2] -shl 8) -bor $header[3]
+    $height = ($header[4] -shl 24) -bor ($header[5] -shl 16) -bor ($header[6] -shl 8) -bor $header[7]
+    if ("${width}x${height}" -ne $ReferenceSize -and -not $AllowAnyResolution) {
+        Remove-Item $temporary
+        throw "The capture is ${width}x${height}, the listing set is captured at $ReferenceSize. Pass -AllowAnyResolution to keep it anyway."
+    }
+
     Get-ChildItem $folder -File | Where-Object { $_.Name.Split('_')[0] -eq $slot } | Remove-Item
     Move-Item -Force $temporary $destination
     Write-Host "Wrote $destination"
