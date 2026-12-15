@@ -16,20 +16,29 @@ Every screenshot in the set is captured on the same profile, so the set looks li
 - Dark system theme, English (United States) locale, gesture or three-button navigation left
   at the emulator default.
 
-The seeded set (#221) came from a 1080 x 2400 phone, and `check-listing-images.py` warns
-about its ratio. Replacing one shot at the reference size would leave a mixed set, so the
-first recapture should redo all three.
+The set was recaptured at this size after #221 replaced the seeded 1080 x 2400 phone shots.
+Recapture all three together whenever one changes, so the set never mixes sizes or app versions.
 
 ## The screens
 
 | File | Screen | State to show |
 | ---- | ------ | ------------- |
-| `1_main_idle` | Main screen | Not recording, with a few hours of audio already in the buffer, so the "available for save" line shows hours |
-| `2_main_recording` | Main screen | Recording, with the same buffer length showing |
-| `3_save_range` | Save range selection | Recording, the waveform visible with a short range selected at the live edge |
+| `1_main_idle` | Main screen | Not recording, with a few hours of audio already in the buffer, so the waveform spans hours; default selection |
+| `2_main_recording` | Main screen | Recording, with the same buffer showing and the background-recording tip card dismissed |
+| `3_save_range` | Main screen, range selection | Recording, with the `1 h` preset selected at the live edge |
 
 Use sample data only: no real recording names, accounts or notifications in frame. Demo mode
 hides the status bar's notification icons, not in-app snackbars or dialogs.
+
+## Sample audio
+
+An emulator has no hours of audio to show, so the buffer is seeded on a debug build: with the
+app force-stopped, pull `databases/backrecorder.db` with `run-as`, insert complete one-minute
+`segments` rows ending at the current time, and push it back together with one waveform file per
+row in `cache/waveforms/` (300 little-endian floats in 0..1, one per 200 ms) and an empty
+placeholder in `cache/segments/` for each `filePath`. Nothing is ever saved from it, so the audio
+files can stay empty. Set the emulator's time zone so the app's clock reads close to the demo-mode
+12:00 in the status bar (`adb shell cmd alarm set-timezone <zone>`).
 
 ## Capturing
 
