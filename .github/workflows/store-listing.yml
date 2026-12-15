@@ -14,9 +14,8 @@ on:
       - .github/scripts/check-listing-lengths.py
   workflow_dispatch:
 
-concurrency:
-  group: store-listing
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -28,8 +27,11 @@ jobs:
 
   publish:
     needs: validate
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency:
+      group: store-listing-publish
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1

@@ -15,7 +15,7 @@ for locale in sorted(p for p in root.iterdir() if p.is_dir()):
         if not path.exists():
             failures.append(f"{path}: missing")
             continue
-        text = path.read_text(encoding="utf-8")
+        text = path.read_bytes().decode("utf-8")
         if "\r" in text:
             failures.append(f"{path}: contains a carriage return")
         if not text.strip():
