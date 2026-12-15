@@ -9,3 +9,7 @@ gradlew.bat text eol=crlf
 *.jar binary
 *.jks binary
 *.keystore binary
+
+# Store listing text is uploaded to Play byte for byte (#214): a CRLF checkout committed
+# as-is would put carriage returns into the public description and count against its limit.
+fastlane/metadata/** text eol=lf

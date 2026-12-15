@@ -1,0 +1,62 @@
+name: Store listing
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - fastlane/metadata/**
+      - .github/workflows/store-listing.yml
+      - .github/scripts/check-listing-lengths.py
+  pull_request:
+    paths:
+      - fastlane/metadata/**
+      - .github/workflows/store-listing.yml
+      - .github/scripts/check-listing-lengths.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Play's field limits
+        run: python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
+
+  publish:
+    needs: validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: store-listing-publish
+      cancel-in-progress: false
+    steps:
+      # The tip of main, not this run's SHA: a re-run or a late-arriving older run must not
+      # put stale text back over a newer listing.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check Play's field limits on what is about to be uploaded
+        run: python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - run: gem install fastlane -v 2.243.0 --no-document
+      # Text only: images and release notes are not tracked in git, so they stay as the
+      # Console has them.
+      - name: Upload listing to Play
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          fastlane supply \
+            --package_name com.backrecorderapp \
+            --metadata_path fastlane/metadata/android \
+            --skip_upload_apk true \
+            --skip_upload_aab true \
+            --skip_upload_changelogs true \
+            --skip_upload_images true \
+            --skip_upload_screenshots true
+          echo "### Store listing uploaded from \`$(git rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
