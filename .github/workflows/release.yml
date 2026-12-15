@@ -99,7 +99,9 @@ jobs:
 
   # Screenshots go public with the build that has the features they show, so only a
   # production release that reaches users publishes them (#221); a draft leaves them alone.
-  # It uploads main's images, so only a release dispatched from main may publish them.
+  # It uploads main's tip rather than this run's SHA, as the text publish does (#214), so a
+  # re-run of an older release cannot put older screenshots back; images merged while the
+  # build runs go out with it. Only a release dispatched from main may publish them.
   listing-images:
     needs: release
     if: github.event.inputs.track == 'production' && github.event.inputs.status != 'draft' && github.ref == 'refs/heads/main'
