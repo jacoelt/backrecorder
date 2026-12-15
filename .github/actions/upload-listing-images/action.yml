@@ -1,0 +1,42 @@
+name: Upload store listing images
+description: Validates fastlane/metadata and uploads its images and screenshots (never text) to Play.
+
+inputs:
+  service-account-json:
+    description: Play service account key (JSON)
+    required: true
+  validate-only:
+    description: Ask Play to validate the edit without committing it
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Check Play's field and image rules
+      shell: bash
+      run: |
+        python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
+        python3 .github/scripts/check-listing-images.py fastlane/metadata/android
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: "3.4"
+    - shell: bash
+      run: gem install fastlane -v 2.243.0 --no-document
+    # supply replaces a whole image type at once, so a file deleted in git is deleted from
+    # the listing here.
+    - name: Upload images to Play
+      shell: bash
+      env:
+        SUPPLY_JSON_KEY_DATA: ${{ inputs.service-account-json }}
+        VALIDATE_ONLY: ${{ inputs.validate-only }}
+      run: |
+        fastlane supply \
+          --package_name com.backrecorderapp \
+          --metadata_path fastlane/metadata/android \
+          --skip_upload_apk true \
+          --skip_upload_aab true \
+          --skip_upload_changelogs true \
+          --skip_upload_metadata true \
+          --validate_only "$VALIDATE_ONLY"
+        echo "### Store listing images uploaded from \`$(git rev-parse HEAD)\` (validate only: $VALIDATE_ONLY)" >> "$GITHUB_STEP_SUMMARY"

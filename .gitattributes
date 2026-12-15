@@ -13,3 +13,5 @@ gradlew.bat text eol=crlf
 # Store listing text is uploaded to Play byte for byte (#214): a CRLF checkout committed
 # as-is would put carriage returns into the public description and count against its limit.
 fastlane/metadata/** text eol=lf
+# Listed after the text rule so it wins for images: an eol conversion would corrupt them.
+fastlane/metadata/**/images/** binary

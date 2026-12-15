@@ -96,3 +96,21 @@ jobs:
           status: ${{ github.event.inputs.status }}
           releaseName: ${{ steps.version.outputs.name }} (${{ steps.version.outputs.code }})
           mappingFile: app/build/outputs/mapping/release/mapping.txt
+
+  # Screenshots go public with the build that has the features they show, so only a
+  # production release publishes them (#221).
+  listing-images:
+    needs: release
+    if: github.event.inputs.track == 'production'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: store-listing-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/upload-listing-images
+        with:
+          service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
