@@ -92,7 +92,7 @@ def check_locale(images, failures):
             continue
         if tuple(dims) != expected:
             failures.append(f"{path}: {dims[0]}x{dims[1]}, Play needs {expected[0]}x{expected[1]}")
-        if path.stem == "icon" and (path.suffix.lower() != ".png" or path.stat().st_size > MAX_ICON_BYTES):
+        if path.stem == "icon" and (path.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n" or path.stat().st_size > MAX_ICON_BYTES):
             failures.append(f"{path}: Play needs the icon as a PNG of at most 1024 KB")
         print(f"{path}: {dims[0]}x{dims[1]}")
 

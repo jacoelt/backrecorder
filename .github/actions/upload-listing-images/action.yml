@@ -23,8 +23,8 @@ runs:
         ruby-version: "3.4"
     - shell: bash
       run: gem install fastlane -v 2.243.0 --no-document
-    # supply replaces a whole image type at once, so a file deleted in git is deleted from
-    # the listing here.
+    # Within a screenshot type that still has files, a screenshot deleted in git is deleted
+    # from the listing here; an emptied type, icon or feature graphic is left alone on Play.
     - name: Upload images to Play
       shell: bash
       env:

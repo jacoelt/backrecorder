@@ -44,5 +44,6 @@ writes `images/phoneScreenshots/<Screen>.png`, deletes any other file in that nu
 and leaves demo mode. Pass `-Serial` when more than one device is connected.
 
 Screenshots go in **their own PR**, after the feature they show has been tried on the internal
-track. Deleting a file in git deletes it from the listing at the next image publish: supply
-replaces a whole image type at once.
+track. Within a screenshot type that still has files, a screenshot deleted in git is deleted
+from the listing at the next image publish. An emptied type, a deleted icon or a deleted feature
+graphic is left as it is on Play and has to be removed in the Console.
