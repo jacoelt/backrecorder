@@ -475,6 +475,7 @@ CI:        <all green | green after <n> fix(es) | not run — ci.yml not on main
 Diagnosis: <debug report <path> — <cause in one line> | not needed — cause named in the issue | not reproducible on device>
 E2E:       <added <test name> | owed once #31 lands — <scenario> | n/a — no sensitive flow touched>
 Version:   <old> → <new> (versionCode <code>)        # SHIPS=true only
+Notes:     <added "<line>" to whatsnew-en-US | none — not user-facing>   # SHIPS=true only
 Release:   <run url> — <conclusion>                   # SHIPS=true only
 Follow-ups: <issues filed, or none> · <n> known gap(s) noted, not filed
 Issue:     closed, manual test steps commented <issue url> | comment failed — <reason>
