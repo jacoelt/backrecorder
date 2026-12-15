@@ -26,6 +26,8 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      version-code: ${{ steps.version.outputs.code }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -119,3 +121,4 @@ jobs:
       - uses: ./.github/actions/upload-listing-images
         with:
           service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          version-code: ${{ needs.release.outputs.version-code }}
