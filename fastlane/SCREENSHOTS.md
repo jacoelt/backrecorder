@@ -1,7 +1,7 @@
 # Play listing screenshots
 
 The listing images live in `metadata/android/en-US/images/` and are published only by a
-**production** release (`release.yml`) or a manual `store-listing.yml` dispatch with `images`
+non-draft **production** release (`release.yml`) or a manual `store-listing.yml` dispatch with `images`
 ticked, from `main`. A merge alone never changes the public listing. See CLAUDE.md, "The store
 listing lives in git".
 

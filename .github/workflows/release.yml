@@ -98,11 +98,13 @@ jobs:
           mappingFile: app/build/outputs/mapping/release/mapping.txt
 
   # Screenshots go public with the build that has the features they show, so only a
-  # production release publishes them (#221).
+  # production release that reaches users publishes them (#221); a draft leaves them alone.
   listing-images:
     needs: release
-    if: github.event.inputs.track == 'production'
+    if: github.event.inputs.track == 'production' && github.event.inputs.status != 'draft'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     concurrency:
       group: store-listing-publish
       cancel-in-progress: false
