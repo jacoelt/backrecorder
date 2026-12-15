@@ -38,6 +38,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: false
+      - name: Check Play's field limits on what is about to be uploaded
+        run: python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
