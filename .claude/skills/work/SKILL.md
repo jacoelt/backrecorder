@@ -474,6 +474,7 @@ Version:   <old> → <new> (versionCode <code>)        # SHIPS=true only
 Release:   <run url> — <conclusion>                   # SHIPS=true only
 Follow-ups: <issues filed, or none>
 Issue:     closed, manual test steps commented <issue url> | comment failed — <reason>
+Screenshot: <new listing screenshot needed — <screen file(s)> | none needed>
 ```
 
 Then, in prose, state plainly:
@@ -482,6 +483,7 @@ Then, in prose, state plainly:
 - **Which branch Step 4b took** — the e2e test added, the scenario owed once #31 lands, or that no sensitive flow was touched.
 - Anything triage skipped that the user might disagree with, and anything the reviewers flagged as pre-existing.
 - Where the run stopped, if it stopped, and the single next action that would unblock it.
+- **Whether the store listing needs a new screenshot.** When the change visibly alters a screen shown in the Play listing (`fastlane/SCREENSHOTS.md` lists them), say so and name the screen file(s). **Never capture or commit a screenshot from `/work`**: the image goes in a separate PR, made once the feature has been tried on the internal track, so a merged image never runs ahead of a tested feature. A production release publishes whatever images are on `main`.
 
 ### The manual test walkthrough
 

@@ -26,6 +26,8 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      version-code: ${{ steps.version.outputs.code }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -96,3 +98,27 @@ jobs:
           status: ${{ github.event.inputs.status }}
           releaseName: ${{ steps.version.outputs.name }} (${{ steps.version.outputs.code }})
           mappingFile: app/build/outputs/mapping/release/mapping.txt
+
+  # Screenshots go public with the build that has the features they show, so only a
+  # production release that reaches users publishes them (#221); a draft leaves them alone.
+  # It uploads main's tip rather than this run's SHA, as the text publish does (#214), so a
+  # re-run of an older release cannot put older screenshots back; images merged while the
+  # build runs go out with it. Only a release dispatched from main may publish them.
+  listing-images:
+    needs: release
+    if: github.event.inputs.track == 'production' && github.event.inputs.status != 'draft' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: store-listing-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/upload-listing-images
+        with:
+          service-account-json: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          version-code: ${{ needs.release.outputs.version-code }}

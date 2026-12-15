@@ -1,0 +1,55 @@
+name: Upload store listing images
+description: Validates fastlane/metadata and uploads its images and screenshots (never text) to Play.
+
+inputs:
+  service-account-json:
+    description: Play service account key (JSON)
+    required: true
+  validate-only:
+    description: Ask Play to validate the edit without committing it
+    required: false
+    default: "false"
+  # supply attaches even an image-only upload to one release of the track, and refuses when
+  # the track holds more than one, as it does during a staged rollout.
+  version-code:
+    description: Production versionCode whose release supply attaches to; empty uses supply's default
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Check Play's field and image rules
+      shell: bash
+      run: |
+        python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
+        python3 .github/scripts/check-listing-images.py fastlane/metadata/android
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: "3.4"
+    - shell: bash
+      run: gem install fastlane -v 2.243.0 --no-document
+    # Within a screenshot type that still has files, a screenshot deleted in git is deleted
+    # from the listing here; an emptied type, icon or feature graphic is left alone on Play.
+    - name: Upload images to Play
+      shell: bash
+      env:
+        SUPPLY_JSON_KEY_DATA: ${{ inputs.service-account-json }}
+        VALIDATE_ONLY: ${{ inputs.validate-only }}
+        VERSION_CODE: ${{ inputs.version-code }}
+      run: |
+        release_args=()
+        if [ -n "$VERSION_CODE" ]; then
+          release_args=(--track production --version_code "$VERSION_CODE")
+        fi
+        fastlane supply \
+          --package_name com.backrecorderapp \
+          --metadata_path fastlane/metadata/android \
+          --skip_upload_apk true \
+          --skip_upload_aab true \
+          --skip_upload_changelogs true \
+          --skip_upload_metadata true \
+          --sync_image_upload true \
+          --validate_only "$VALIDATE_ONLY" \
+          "${release_args[@]}"
+        echo "### Store listing images uploaded from \`$(git rev-parse HEAD)\` (validate only: $VALIDATE_ONLY)" >> "$GITHUB_STEP_SUMMARY"
