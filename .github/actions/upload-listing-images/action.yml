@@ -38,5 +38,6 @@ runs:
           --skip_upload_aab true \
           --skip_upload_changelogs true \
           --skip_upload_metadata true \
+          --sync_image_upload true \
           --validate_only "$VALIDATE_ONLY"
         echo "### Store listing images uploaded from \`$(git rev-parse HEAD)\` (validate only: $VALIDATE_ONLY)" >> "$GITHUB_STEP_SUMMARY"
