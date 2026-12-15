@@ -2,7 +2,7 @@ name: Store listing
 
 on:
   push:
-    branches: [main, ci/issue-214-store-listing]
+    branches: [main]
     paths:
       - fastlane/metadata/**
       - .github/workflows/store-listing.yml
