@@ -1,3 +1,27 @@
-Whenever you think "I should have recorded that...", Back Recorder is there for you. It records what happens around you and lets you save a recording after the fact, acting like an Audio Dashcam.
-Your significant other giving you instructions? Heard a song you want to remember? Being harassed, bullied or abused? A coworker swearing they "never said that"? A boss threatening you? A cop reacting without provocation? 
-Back recorder got it covered!
+Back Recorder works like a dashcam for audio. It records quietly in the background, keeps a rolling buffer, and lets you save the part you need after it happened.
+
+HOW IT WORKS
+• Start recording once and carry on with your day. Back Recorder keeps the most recent audio and discards the oldest automatically.
+• When something worth keeping happens, open the app and pick what to save: the last 5 minutes, 15 minutes, an hour, or drag the handles on the waveform to choose an exact range.
+• Save it as an audio file anywhere on your phone.
+
+GOOD FOR
+• Instructions you didn't write down
+• A song or idea you want to remember
+• A conversation you may need to refer back to
+
+FREE
+• Background recording
+• Save anything from the last 15 minutes
+
+PREMIUM
+• Save from the full 24-hour buffer
+• Automatic backup to your own Google Drive, on Wi-Fi only or always
+• Starts with a free trial
+
+PRIVACY
+• Recordings stay on your device unless you turn on Google Drive backup, and they go only to your own Drive account.
+• Crash reports and usage statistics are off unless you opt in.
+
+PLEASE RECORD RESPONSIBLY
+Recording people without their consent may be illegal where you live. You are responsible for how you use Back Recorder.
