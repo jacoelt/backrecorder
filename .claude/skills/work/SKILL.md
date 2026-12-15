@@ -300,7 +300,7 @@ So when `self-review` comes back `MAX ROUNDS REACHED`, read its outstanding find
 
 **Either no** → the loop is done. What's left becomes `FOLLOW_UPS` entries, not a stop, and Step 7 runs.
 
-**The lenient bar.** From the moment the threshold is passed, only **real blockers** get fixed on this branch: a crash or ANR, data loss or a corrupted recording, user-visible incorrect behavior, a security or privacy hole, an entitlement or subscription-gate bypass, a build or test failure, or a violation of a documented `CLAUDE.md` contract. Everything else — naming, structure, extra test coverage, a cleaner way to express the same thing, a hypothetical needing an unlikely sequence — is deliberately **left alone** and filed as a follow-up. Say so when handing the extra rounds to `self-review`, so its triage agent applies that bar instead of its default one.
+**The lenient bar.** From the moment the threshold is passed, only **real blockers** get fixed on this branch: a crash or ANR, data loss or a corrupted recording, user-visible incorrect behavior, a security or privacy hole, an entitlement or subscription-gate bypass, a build or test failure, or a violation of a documented `CLAUDE.md` contract. Everything else — naming, structure, extra test coverage, a cleaner way to express the same thing, a hypothetical needing an unlikely sequence — is deliberately **left alone** and becomes a follow-up, which Step 12 files as an issue only when it meets the `FILE` bar. Say so when handing the extra rounds to `self-review`, so its triage agent applies that bar instead of its default one.
 
 **The loop still ends.** Stop and report, whatever the findings say, when any of these is true: a round applies **no** fixes and still reports findings (the loop is arguing, not converging); the **same** finding survives two consecutive rounds; or **ten** cumulative rounds have run. Those are the real ceilings — the threshold is not.
 
@@ -452,7 +452,10 @@ The build lands on the internal track as a **completed** release, which means te
    - **It must stand on its own.** Whoever reads it has the closed issue and a phone, not this session, the diff, or the PR description.
    - **Link it from the Step 12.2 comment** (or post it as the reply right under it) so the two read as one close-out.
    - **Never fatal.** If `gh issue comment` fails, log one line, keep the walkthrough in the terminal report, and carry on — but say in the report that the issue comment did not post.
-4. **File the follow-ups** the review loop reported (`FOLLOW_UPS`), one issue each, each naming the file and what was found, labelled to match the existing scheme. Link them from the issue comment. Don't file anything vague — if a follow-up can't be stated as a concrete problem in a named file, drop it and mention it in the report instead.
+4. **File only the follow-ups that earn an issue.** The review loop marks each `FOLLOW_UPS` entry `FILE` or `NOTE` (the bar is in `self-review/prompts/triage.md`, "Which follow-ups become issues"). Most review findings outside a PR's scope are true but not worth a ticket, and filing every one of them is how the tracker filled with issues that said "worth doing only if it is ever observed".
+   - **`FILE`** → one issue each, naming the file, the problem and the user-visible symptom, labelled to match the existing scheme. Re-check the bar yourself first and downgrade an entry to `NOTE` if it doesn't really meet it. **Search the open issues before filing** (`gh issue list --state open --search "<key terms>"`): if one already covers it, add a comment there instead of opening a duplicate. Link what you filed from the issue comment.
+   - **`NOTE`** → no issue. List them in the Step 12.2 close-out comment under a **Known gaps (not filed)** heading, one line each with the file, so the record stays with the issue that produced them.
+   - Drop anything vague. If a follow-up can't be stated as a concrete problem in a named file, mention it in the report only.
 5. **Move the session to "Testing"** — the same lookup-by-name as Step 1b (`mcp__ccd_sidebar__list_groups` → group named `Testing`, creating it only if missing → `mcp__ccd_sidebar__move_sessions` with `session_ids: ["self"]`). The run is over and what's left is human: the sidebar should say that. Same rules as Step 1b — main session only, never fatal, log a line and carry on if it fails.
 
    **Only on a completed run** — one that merged, and released when `SHIPS=true`. A run that stopped at a hard stop **stays in "Work"**: it isn't waiting on testing, it's waiting on someone to finish it, and moving it would hide that.
@@ -472,7 +475,7 @@ Diagnosis: <debug report <path> — <cause in one line> | not needed — cause n
 E2E:       <added <test name> | owed once #31 lands — <scenario> | n/a — no sensitive flow touched>
 Version:   <old> → <new> (versionCode <code>)        # SHIPS=true only
 Release:   <run url> — <conclusion>                   # SHIPS=true only
-Follow-ups: <issues filed, or none>
+Follow-ups: <issues filed, or none> · <n> known gap(s) noted, not filed
 Issue:     closed, manual test steps commented <issue url> | comment failed — <reason>
 ```
 

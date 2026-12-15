@@ -83,7 +83,18 @@ Then, in order, only the sections that have entries:
        Why: <one line — what decision is needed and who has to make it>
 
     FOLLOW_UPS:
-    - <one line per real problem worth a separate GitHub issue, with the file it's in>
+    - FILE <path> — <the problem, one line> — Symptom: <what a user sees, or the hole that ships>
+    - NOTE <path> — <the gap, one line> — Why not filed: <bounded / self-healing / fails safe / unreachable in practice / test-only / polish>
+
+## Which follow-ups become issues
+
+A `FILE` entry becomes a GitHub issue, and an issue costs someone a read, a triage and usually a whole `/work` session. Most observations from a review are true but not worth that. Mark an entry `FILE` **only** when at least one of these holds, reachable in ordinary use and not only through an unlikely interleaving:
+
+- a user can see it: a crash or ANR, lost or corrupted audio, a failed or duplicated upload with no report, a wrong state on screen, a message that misleads;
+- it is a security or privacy hole, or an entitlement or subscription-gate bypass;
+- it breaks a documented `CLAUDE.md` contract.
+
+Everything else is `NOTE`. That includes a race the reviewers themselves rate unlikely, a cost that is bounded and ends on its own, a failure that fails toward the safe side (a duplicate rather than a loss), a state that fixes itself on the next launch or foreground, missing test coverage, test-only hygiene, and refactors, renames and polish. If you would write "worth doing only if it is ever observed", it is a `NOTE`.
 
 Rules:
 
@@ -91,4 +102,4 @@ Rules:
 - Order `APPLY` entries so that fixes to the same file are adjacent, most severe first.
 - `How:` must be specific enough to apply without re-deriving the analysis, and must describe the **smallest** change that fixes the problem.
 - Never propose a new abstraction in a `How:` line.
-- `FOLLOW_UPS` is for real problems outside this PR's scope — keep it short, and leave it out entirely when there are none.
+- `FOLLOW_UPS` is for problems outside this PR's scope. Each entry starts with `FILE` or `NOTE` (see "Which follow-ups become issues"). When in doubt it is a `NOTE`. Leave the section out entirely when there are none.

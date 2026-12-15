@@ -302,7 +302,7 @@ It returns a `TRIAGE:` header line and `APPLY` / `SKIP` / `ESCALATE` / `FOLLOW_U
 3. `APPLY` entries (after your check) → Step 5.
 4. `ESCALATE` entries → **stop the loop** and exit to Step 8 with status `ESCALATED`, listing them. Fixes already applied in earlier rounds stay. `/work` surfaces this to the user and does not merge.
 5. No `APPLY` entries and no `ESCALATE` → the round changed nothing. Treat the loop as converged, exit to Step 8 with status `CLEAN (triage skipped all <N> finding(s))`, and carry the skip reasons into the report.
-6. Carry `FOLLOW_UPS` through to the final report so `/work` can file them as issues.
+6. Carry `FOLLOW_UPS` through to the final report, keeping each entry's `FILE` / `NOTE` mark. `/work` files only the `FILE` entries as issues; `NOTE` entries are recorded, not filed. Never open an issue from this skill yourself.
 
 ---
 
@@ -377,7 +377,7 @@ Rounds:  <total>
 Fixes:   <TOTAL_FIXES> applied<, N skipped by triage>
 ```
 
-List any commits the loop created (short hash + subject). In auto mode, also list: each `ESCALATE` entry, anything skipped because applying it failed, and the accumulated `FOLLOW_UPS`. `/work` reads this report to decide whether to go on to the PR/merge/release steps — only `CLEAN` is a green light.
+List any commits the loop created (short hash + subject). In auto mode, also list: each `ESCALATE` entry, anything skipped because applying it failed, and the accumulated `FOLLOW_UPS` (with their `FILE` / `NOTE` marks). `/work` reads this report to decide whether to go on to the PR/merge/release steps — only `CLEAN` is a green light.
 
 ---
 
