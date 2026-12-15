@@ -100,7 +100,7 @@ Decide `SHIPS=true|false` from the paths the change will touch (reassess in Step
 | -------------- | ------- |
 | anything under `app/` (code, resources, manifest, ProGuard rules) | **true** |
 | `build.gradle.kts`, `settings.gradle.kts`, `gradle/**`, `gradlew*`, `gradle.properties`, `version.properties` | **true** — the build config is part of the artifact |
-| `.github/**`, `*.md` (including `CLAUDE.md`), `.claude/**`, `.gitignore`, `.gitattributes`, and nothing else | **false** |
+| `.github/**`, `*.md` (including `CLAUDE.md`), `.claude/**`, `distribution/**`, `.gitignore`, `.gitattributes`, and nothing else | **false** |
 | a mix of the above | **true** |
 
 `SHIPS=false` means the run ends after Step 10 (merge) and reports then — that is the whole of the CI/tooling/docs path. `--no-release` forces `SHIPS=false` behavior regardless.
@@ -193,8 +193,9 @@ Record in the report which branch this step took: diagnosed (with the report pat
 2. **Build the smallest change that satisfies `INTENT`.** No speculative abstraction, no "while I'm here" refactor, no new dependency unless the issue requires one (and then via `gradle/libs.versions.toml`, never a hard-coded coordinate).
 3. **Write almost no comments.** The readers of this code are AI, and the code itself is the explanation — a comment restating what the line does is noise that goes stale and gets defended in review. Name things so the comment isn't needed: extract a function rather than head a block with a summary, name a boolean for what it means rather than annotate the condition, and let the test say what the behavior is. The **only** comments worth writing are the ones carrying something that isn't in the code at all: *why* this approach over the obvious one, a platform behavior or API quirk the code is working around, an ordering or locking requirement whose violation isn't visible locally, a deliberate deviation from how the rest of the codebase does it, or a link to the issue or doc behind a decision. `CLAUDE.md`'s Key Concepts are the pattern — every one of them is a reason, not a description. If a comment could be deleted without losing a fact, delete it. No section banners, no KDoc that restates the signature, no `// TODO` left behind (that's a follow-up issue), and no commented-out code.
 4. **Write tests with the code**, in `app/src/test` (JUnit 4 + MockK, Turbine for flows). A bug fix gets a regression test that fails without the fix. Remember CI runs **only** `:app:testDebugUnitTest` — an Espresso test in `androidTest` proves nothing in the pipeline.
-5. **Update `CLAUDE.md`** when the change alters anything it documents. A stale architecture contract is a defect in this repo — and it is where reasoning too big for a comment belongs.
-6. **Never commit** `google-services.json`, `*.jks` / `*.keystore`, `local.properties`, or `.claude/.creds`.
+5. **Add to the release notes** when `SHIPS=true` and a user would notice the change: append a line to `distribution/whatsnew/whatsnew-en-US` in the same PR. Write it from the user's side — what they can now do or what no longer goes wrong — with no issue numbers and no internals. The file covers everything since the last production release, so **add to it, never replace** what earlier PRs wrote, and keep the whole file within Play's 500 characters (CI fails above that): when a new line does not fit, shorten or merge the existing lines rather than dropping a change. A purely internal change (a refactor, a log line, a test) adds nothing. Say in the report what you added, or that nothing was.
+6. **Update `CLAUDE.md`** when the change alters anything it documents. A stale architecture contract is a defect in this repo — and it is where reasoning too big for a comment belongs.
+7. **Never commit** `google-services.json`, `*.jks` / `*.keystore`, `local.properties`, or `.claude/.creds`.
 
 Don't commit yet — Step 5 gates the commit.
 
@@ -474,6 +475,7 @@ CI:        <all green | green after <n> fix(es) | not run — ci.yml not on main
 Diagnosis: <debug report <path> — <cause in one line> | not needed — cause named in the issue | not reproducible on device>
 E2E:       <added <test name> | owed once #31 lands — <scenario> | n/a — no sensitive flow touched>
 Version:   <old> → <new> (versionCode <code>)        # SHIPS=true only
+Notes:     <added "<line>" to whatsnew-en-US | none — not user-facing>   # SHIPS=true only
 Release:   <run url> — <conclusion>                   # SHIPS=true only
 Follow-ups: <issues filed, or none> · <n> known gap(s) noted, not filed
 Issue:     closed, manual test steps commented <issue url> | comment failed — <reason>
