@@ -15,3 +15,6 @@ gradlew.bat text eol=crlf
 fastlane/metadata/** text eol=lf
 # Listed after the text rule so it wins for images: an eol conversion would corrupt them.
 fastlane/metadata/**/images/** binary
+
+# Release notes are uploaded to Play byte for byte with each build (#230), like the listing.
+distribution/whatsnew/** text eol=lf

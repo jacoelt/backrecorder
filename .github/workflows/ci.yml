@@ -46,6 +46,11 @@ jobs:
           fi
           echo "gradlew is $MODE in the index."
 
+      # Here rather than in store-listing.yml so it is part of the required check: an
+      # over-long note would otherwise only surface in a release run, after the build (#230).
+      - name: Check release notes against Play's limit
+        run: python3 .github/scripts/check-release-notes.py distribution/whatsnew
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

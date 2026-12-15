@@ -55,7 +55,7 @@ jobs:
       - run: gem install fastlane -v 2.243.0 --no-document
       # Text only. Images are tracked in git but go public only with a production release
       # (release.yml) or a dispatch with `images`, so a merged screenshot never shows a
-      # feature the installed build lacks. Release notes stay in the Console.
+      # feature the installed build lacks. Release notes go up with each build (release.yml).
       - name: Upload listing to Play
         env:
           SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
