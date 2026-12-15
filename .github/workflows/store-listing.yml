@@ -33,7 +33,11 @@ jobs:
       group: store-listing-publish
       cancel-in-progress: false
     steps:
+      # The tip of main, not this run's SHA: a re-run or a late-arriving older run must not
+      # put stale text back over a newer listing.
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
@@ -52,4 +56,4 @@ jobs:
             --skip_upload_changelogs true \
             --skip_upload_images true \
             --skip_upload_screenshots true
-          echo "### Store listing uploaded from \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Store listing uploaded from \`$(git rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
