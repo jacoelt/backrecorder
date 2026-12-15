@@ -1,0 +1,34 @@
+name: Store listing image bootstrap (temporary)
+
+on:
+  push:
+    branches: [ci/issue-221-listing-images]
+    paths: [.github/workflows/listing-bootstrap.yml]
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - run: gem install fastlane -v 2.243.0 --no-document
+      - name: supply init
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          fastlane supply init --package_name com.backrecorderapp --metadata_path metadata/android
+          find metadata -type f | sort
+          python3 - <<'PY'
+          import pathlib, struct
+          for p in sorted(pathlib.Path("metadata").rglob("*")):
+              if p.suffix.lower() == ".png":
+                  b = p.read_bytes()[:24]
+                  print(p, struct.unpack(">II", b[16:24]), p.stat().st_size)
+              elif p.suffix.lower() in (".jpg", ".jpeg"):
+                  print(p, "jpeg", p.stat().st_size)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listing
+          path: metadata
