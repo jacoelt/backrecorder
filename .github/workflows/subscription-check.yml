@@ -1,0 +1,67 @@
+name: Subscription check
+
+# Read-only: compares the Play Console's subscription with what the app buys and never
+# writes to Play. The Console can change with no commit at all, hence the schedule.
+on:
+  pull_request:
+    paths:
+      - app/src/main/java/com/backrecorderapp/data/billing/**
+      - distribution/subscriptions.properties
+      - .github/scripts/check-subscriptions.py
+      - .github/workflows/subscription-check.yml
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      report: ${{ steps.check.outputs.report }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet "google-auth[requests]>=2,<3"
+      - name: Compare the Play Console with distribution/subscriptions.properties
+        id: check
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -uo pipefail
+          # A fork's PR gets no secrets; every other run must have the key.
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "::notice::No Play credentials on this run (a fork's PR), skipping."
+            exit 0
+          fi
+          python3 .github/scripts/check-subscriptions.py distribution/subscriptions.properties 2>&1 | tee report.txt
+          status=${PIPESTATUS[0]}
+          { echo "report<<REPORT_EOF"; cat report.txt; echo "REPORT_EOF"; } >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+  # A scheduled failure would otherwise only show in the Actions tab.
+  report:
+    needs: check
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.check.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Play subscription check failed"
+          printf 'The weekly subscription check failed: %s\n\n```\n%s\n```\n\nThe Upgrade flow buys what `distribution/subscriptions.properties` names. Fix the Play Console, or change the app and that file together.\n' \
+            "$RUN_URL" "${REPORT:-no report, see the run log}" > body.md
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "$title" --label bug --body-file body.md
+          fi

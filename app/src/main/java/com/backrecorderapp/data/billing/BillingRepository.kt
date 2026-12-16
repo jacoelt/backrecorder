@@ -55,8 +55,9 @@ interface BillingRepository {
          *
          * This read `premium` until #74. No such product exists, so Play answered every Upgrade
          * tap with ITEM_UNAVAILABLE - the dead button #72 made visible but could not fix.
-         * Nothing in the test suite can catch a drift here: every test fakes billing, and the
-         * only authority on this string is the Play Console itself.
+         * No app test can catch a drift here, since every test fakes billing: the read-only
+         * `subscription-check.yml` job compares the Play Console with
+         * `distribution/subscriptions.properties`, and `SubscriptionIdsTest` ties this constant to it.
          */
         const val PREMIUM_SUBSCRIPTION_ID = "main_subscription"
     }
