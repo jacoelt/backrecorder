@@ -5,7 +5,8 @@ descriptions and video), so they go through the Play Developer API's edits.detai
 
   check   <dir>              validate the files, no network
   read                       print the live values (PLAY_SERVICE_ACCOUNT_JSON)
-  publish <dir> [--dry-run]  make the live values match the files
+  publish <dir> [--dry-run]  make the live values match the files; --dry-run writes and
+                             validates the edit, then discards it instead of committing
 
 A missing file means the field is empty on Play: git is the source of truth, so deleting a
 file clears the field at the next publish. Only email is required, because Play requires it.
