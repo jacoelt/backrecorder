@@ -37,8 +37,15 @@ def load(directory):
         if not path.exists():
             values[field] = ""
             continue
-        raw = path.read_bytes().decode("utf-8")
+        try:
+            raw = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            values[field] = ""
+            failures.append(f"{path}: not UTF-8")
+            continue
         value = raw.strip()
+        if "\ufeff" in raw:
+            failures.append(f"{path}: contains a byte-order mark")
         if "\r" in raw:
             failures.append(f"{path}: contains a carriage return")
         if "\n" in value:
