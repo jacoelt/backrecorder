@@ -55,13 +55,16 @@ def load(directory):
         values[field] = value
 
     email, website, phone = (values[f] for f in FIELDS.values())
-    if not email:
+    if not (directory / "email.txt").exists():
         failures.append(f"{directory / 'email.txt'}: missing; Play requires a contact email")
-    elif not EMAIL.fullmatch(email):
+    elif email and not EMAIL.fullmatch(email):
         failures.append(f"{directory / 'email.txt'}: {email!r} is not an email address")
     if website:
-        url = urllib.parse.urlsplit(website)
-        if url.scheme != "https" or not url.hostname or " " in website:
+        try:
+            url = urllib.parse.urlsplit(website)
+        except ValueError:
+            url = None
+        if url is None or url.scheme != "https" or not url.hostname or " " in website:
             failures.append(f"{directory / 'website.txt'}: {website!r} is not an https:// URL")
     if phone and (not PHONE.fullmatch(phone) or sum(c.isdigit() for c in phone) < 6):
         failures.append(
