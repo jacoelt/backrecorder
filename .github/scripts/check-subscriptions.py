@@ -9,6 +9,8 @@ import os
 import pathlib
 import sys
 
+import google.auth.exceptions
+import requests
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2 import service_account
 
@@ -103,6 +105,9 @@ def main():
         problems = check(AuthorizedSession(credentials), product, plans)
     except LookupError as e:
         problems = [str(e)]
+    except (google.auth.exceptions.GoogleAuthError, requests.RequestException, ValueError) as e:
+        # The type only, for the masking reason in get().
+        problems = [f"Play API call failed: {type(e).__name__}"]
     for problem in problems:
         print(f"::error::Play Console drift: {problem}")
     if problems:
