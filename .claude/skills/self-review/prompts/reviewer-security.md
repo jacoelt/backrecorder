@@ -31,6 +31,7 @@ This is a **read-only** review. Do NOT modify files, run tests, format code, or 
    - **Logging**: recording file paths, transcripts, account email, token values, purchase tokens or Drive file ids logged at any level — `Log.d` ships in release unless stripped, and this app's log lines can describe when and where a user recorded.
    - **Billing integrity**: a purchase or subscription state trusted from an unverified source, acknowledgement skipped (Play refunds unacknowledged purchases), a premium gate that a client-side flag alone can flip. `SubscriptionGate` must be passed at **every** entry point that starts cloud sync, including the app-launch resume in `BackRecorderApp` — a new entry point that skips it is a finding.
    - **Network**: cleartext traffic enabled, certificate or hostname verification relaxed, a user-supplied URL fetched without validation.
+   - **Privacy policy drift**: a change to what data the app collects or stores, where it sends it (a new network destination), or which SDKs or permissions it uses, without a matching update to `privacy/index.html` (and the Play Data safety declaration) in the same diff, and without the PR saying why none is needed. The published policy must describe what the code does.
    - **R8 / ProGuard rules that weaken the build**: a blanket `-keep class **` or `-dontobfuscate` added to work around a reflection bug.
 4. Only report **real, actionable** issues, each tied to a concrete path an attacker, a malicious app on the device, or an unlucky user could take. Don't pad with generic hardening advice.
 
