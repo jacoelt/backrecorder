@@ -21,3 +21,6 @@ distribution/whatsnew/** text eol=lf
 
 # Contact details are published with the listing (#230); a CR would fail their check.
 distribution/contact/** text eol=lf
+
+# The Data safety declaration is submitted to Play as-is (#230).
+distribution/data-safety.csv text eol=lf

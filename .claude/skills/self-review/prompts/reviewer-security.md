@@ -33,6 +33,7 @@ This is a **read-only** review. Do NOT modify files, run tests, format code, or 
    - **Network**: cleartext traffic enabled, certificate or hostname verification relaxed, a user-supplied URL fetched without validation.
    - **Privacy policy drift**: a change to what data the app collects or stores, where it sends it (a new network destination), or which SDKs or permissions it uses, without a matching update to `privacy/index.html` (and the Play Data safety declaration) in the same diff, and without the PR saying why none is needed. The published policy must describe what the code does.
    - **R8 / ProGuard rules that weaken the build**: a blanket `-keep class **` or `-dontobfuscate` added to work around a reflection bug.
+   - **Data safety declaration**: a new permission (including one merged in from a library), SDK, network destination, or a new kind of data stored or sent off the device, without a matching change to `distribution/data-safety.md`, and to `distribution/data-safety.csv` once that file is committed (until then, a note in the PR that the CSV is pending is enough) — or a PR description saying why the Play declaration does not change. The declaration is what users and Play are told; code that collects more than it says is **major**.
 4. Only report **real, actionable** issues, each tied to a concrete path an attacker, a malicious app on the device, or an unlucky user could take. Don't pad with generic hardening advice.
 
 ## Output format

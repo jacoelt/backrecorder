@@ -1,0 +1,58 @@
+name: Data safety
+
+on:
+  # Only the declaration itself: every submission goes to Play's review, so a script fix must
+  # not resubmit an unchanged form. Dispatch from main to resubmit by hand.
+  push:
+    branches: [main]
+    paths:
+      - distribution/data-safety.csv
+  pull_request:
+    paths:
+      - distribution/data-safety.csv
+      - .github/workflows/data-safety.yml
+      - .github/scripts/check-data-safety.py
+      - .github/scripts/publish-data-safety.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the declaration's shape
+        run: python3 .github/scripts/check-data-safety.py distribution/data-safety.csv
+
+  publish:
+    needs: validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: data-safety-publish
+      cancel-in-progress: false
+    steps:
+      # The tip of main, not this run's SHA: a re-run or a late-arriving older run must not
+      # put a stale declaration back over a newer one.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check the declaration about to be submitted
+        id: check
+        run: python3 .github/scripts/check-data-safety.py distribution/data-safety.csv
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.present == 'true'
+        with:
+          python-version: "3.12"
+      - if: steps.check.outputs.present == 'true'
+        run: pip install --disable-pip-version-check google-auth==2.40.3 requests==2.32.4
+      - name: Submit the declaration to Play
+        if: steps.check.outputs.present == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python3 .github/scripts/publish-data-safety.py distribution/data-safety.csv
+          echo "### Data safety declaration submitted from \`$(git rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
