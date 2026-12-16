@@ -32,7 +32,13 @@ def read_expected(path):
 def get(session, url, params=None):
     response = session.get(url, params=params, timeout=30)
     if response.status_code != 200:
-        raise LookupError(f"HTTP {response.status_code} for {url.removeprefix(API) or '/'}: {response.text[:300]}")
+        # Only Google's status word: Actions masks a body that shares a line with the
+        # multi-line key secret, and a masked report cannot be passed to the issue job.
+        try:
+            reason = response.json()["error"]["status"]
+        except (ValueError, KeyError, TypeError):
+            reason = "no error status"
+        raise LookupError(f"HTTP {response.status_code} ({reason}) for {url.removeprefix(API) or '/'}")
     return response.json()
 
 
