@@ -5,13 +5,17 @@ on:
     branches: [main]
     paths:
       - fastlane/metadata/**
+      - distribution/contact/**
       - .github/workflows/store-listing.yml
       - .github/scripts/check-listing-lengths.py
+      - .github/scripts/play-contact-details.py
   pull_request:
     paths:
       - fastlane/metadata/**
+      - distribution/contact/**
       - .github/workflows/store-listing.yml
       - .github/scripts/check-listing-*.py
+      - .github/scripts/play-contact-details.py
       - .github/actions/upload-listing-images/**
   workflow_dispatch:
     inputs:
@@ -32,6 +36,8 @@ jobs:
         run: python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
       - name: Check Play's image rules
         run: python3 .github/scripts/check-listing-images.py fastlane/metadata/android
+      - name: Check the contact details
+        run: python3 .github/scripts/play-contact-details.py check distribution/contact
 
   publish:
     needs: validate
@@ -48,7 +54,13 @@ jobs:
           ref: main
           persist-credentials: false
       - name: Check Play's field limits on what is about to be uploaded
-        run: python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
+        run: |
+          python3 .github/scripts/check-listing-lengths.py fastlane/metadata/android
+          python3 .github/scripts/play-contact-details.py check distribution/contact
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install google-auth==2.40.3 requests==2.32.4
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
@@ -56,6 +68,7 @@ jobs:
       # Text only. Images are tracked in git but go public only with a production release
       # (release.yml) or a dispatch with `images`, so a merged screenshot never shows a
       # feature the installed build lacks. Release notes go up with each build (release.yml).
+      # Contact details go up in the step after this one; supply cannot upload them.
       - name: Upload listing to Play
         env:
           SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -69,6 +82,13 @@ jobs:
             --skip_upload_images true \
             --skip_upload_screenshots true
           echo "### Store listing uploaded from \`$(git rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+      # supply has no contact-details fields, so these go through the API's edits.details.
+      - name: Upload contact details to Play
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        # Explicit bash adds pipefail, so a failed publish is not hidden behind tee.
+        shell: bash
+        run: python3 .github/scripts/play-contact-details.py publish distribution/contact | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload images to Play
         if: github.event_name == 'workflow_dispatch' && inputs.images
         uses: ./.github/actions/upload-listing-images

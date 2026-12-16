@@ -18,3 +18,6 @@ fastlane/metadata/**/images/** binary
 
 # Release notes are uploaded to Play byte for byte with each build (#230), like the listing.
 distribution/whatsnew/** text eol=lf
+
+# Contact details are published with the listing (#230); a CR would fail their check.
+distribution/contact/** text eol=lf
