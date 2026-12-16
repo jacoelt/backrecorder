@@ -53,6 +53,8 @@ def offers(session, product, plan):
         params = {"pageToken": page["nextPageToken"]}
 
 
+# A phase's regional and other-regions config sets one of price, relativeDiscount,
+# absoluteDiscount or free (SubscriptionOfferPhase in the Play Developer API).
 def is_free_trial(offer):
     for phase in offer.get("phases", []):
         if "free" in phase.get("otherRegionsConfig", {}):
@@ -78,7 +80,11 @@ def check(session, product, plans):
         state = base_plan.get("state")
         if state != "ACTIVE":
             problems.append(f"base plan '{plan}' is {state}, not ACTIVE")
-        trials = [o for o in offers(session, product, plan) if o.get("state") == "ACTIVE" and is_free_trial(o)]
+        try:
+            trials = [o for o in offers(session, product, plan) if o.get("state") == "ACTIVE" and is_free_trial(o)]
+        except LookupError as e:
+            problems.append(f"offers of base plan '{plan}' could not be read: {e}")
+            continue
         if not trials:
             problems.append(f"base plan '{plan}' has no ACTIVE free-trial offer")
         print(f"  {plan}: {state}, trial offers: {', '.join(o.get('offerId', '?') for o in trials) or 'none'}")
@@ -87,6 +93,8 @@ def check(session, product, plans):
 
 def main():
     product, plans = read_expected(sys.argv[1])
+    if not os.environ.get("PLAY_SERVICE_ACCOUNT_JSON"):
+        sys.exit("::error::PLAY_SERVICE_ACCOUNT_JSON is not set")
     credentials = service_account.Credentials.from_service_account_info(
         json.loads(os.environ["PLAY_SERVICE_ACCOUNT_JSON"]),
         scopes=["https://www.googleapis.com/auth/androidpublisher"],

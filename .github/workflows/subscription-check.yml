@@ -23,13 +23,15 @@ jobs:
       report: ${{ steps.check.outputs.report }}
     steps:
       - uses: actions/checkout@v4
-      - run: pip install --quiet "google-auth[requests]>=2,<3"
+      - run: pip install --quiet "google-auth[requests]==2.63.7"
       - name: Compare the Play Console with distribution/subscriptions.properties
         id: check
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
-          set -uo pipefail
+          # errexit off: a failing check must still reach PIPESTATUS and the output write,
+          # or the issue job gets no report.
+          set +e -uo pipefail
           # A fork's PR gets no secrets; every other run must have the key.
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "::notice::No Play credentials on this run (a fork's PR), skipping."
