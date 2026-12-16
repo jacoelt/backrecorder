@@ -68,6 +68,7 @@ jobs:
       # Text only. Images are tracked in git but go public only with a production release
       # (release.yml) or a dispatch with `images`, so a merged screenshot never shows a
       # feature the installed build lacks. Release notes go up with each build (release.yml).
+      # Contact details go up in the step after this one; supply cannot upload them.
       - name: Upload listing to Play
         env:
           SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

@@ -25,7 +25,7 @@ FIELDS = {
     "website.txt": "contactWebsite",
     "phone.txt": "contactPhone",
 }
-EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s.]+")
+EMAIL = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
 PHONE = re.compile(r"\+[0-9][0-9 ().-]{5,}")
 
 
@@ -61,9 +61,9 @@ def load(directory):
         failures.append(f"{directory / 'email.txt'}: {email!r} is not an email address")
     if website:
         url = urllib.parse.urlsplit(website)
-        if url.scheme != "https" or not url.netloc or " " in website:
+        if url.scheme != "https" or not url.hostname or " " in website:
             failures.append(f"{directory / 'website.txt'}: {website!r} is not an https:// URL")
-    if phone and not PHONE.fullmatch(phone):
+    if phone and (not PHONE.fullmatch(phone) or sum(c.isdigit() for c in phone) < 6):
         failures.append(
             f"{directory / 'phone.txt'}: {phone!r} is not an international number (+…)"
         )
@@ -108,7 +108,14 @@ def publish(directory, dry_run):
     http = session()
     edit, details = live_details(http)
     live = {f: details.get(f, "") for f in FIELDS.values()}
-    call(http, "PATCH", f"{API}/{edit}/details", json=values)
+    # PUT replaces the resource, so an empty field is cleared rather than read as "unset";
+    # the re-read catches a value Play ignored or normalized before anything is committed.
+    call(http, "PUT", f"{API}/{edit}/details", json={**details, **values})
+    written = call(http, "GET", f"{API}/{edit}/details")
+    stored = {f: written.get(f, "") for f in FIELDS.values()}
+    if stored != values:
+        call(http, "DELETE", f"{API}/{edit}")
+        sys.exit(f"::error::Play stored {stored} instead of {values}")
     call(http, "POST", f"{API}/{edit}:validate")
     if dry_run or live == values:
         call(http, "DELETE", f"{API}/{edit}")
