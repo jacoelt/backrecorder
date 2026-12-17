@@ -8,6 +8,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class SegmentManagerTest {
 
@@ -26,6 +31,7 @@ class SegmentManagerTest {
     private lateinit var context: Context
     private lateinit var segmentDao: SegmentDao
     private lateinit var segmentManager: SegmentManager
+    private val probedDurations = mutableMapOf<String, Long>()
 
     @Before
     fun setup() {
@@ -33,8 +39,10 @@ class SegmentManagerTest {
         segmentDao = mockk(relaxed = true)
 
         every { context.cacheDir } returns tempFolder.root
+        coEvery { segmentDao.getIncompleteSegments() } returns emptyList()
+        coEvery { segmentDao.getSegmentsOlderThan(any()) } returns emptyList()
 
-        segmentManager = SegmentManager(context, segmentDao)
+        segmentManager = SegmentManager(context, segmentDao) { file -> probedDurations[file.name] }
     }
 
     /**
@@ -127,7 +135,7 @@ class SegmentManagerTest {
     }
 
     @Test
-    fun `pruneOldSegments deletes segments older than 24h`() = runTest {
+    fun `cleanUpSegments prunes complete segments older than 24h`() = runTest {
         val oldSegment = SegmentEntity(
             id = "old-id",
             filePath = tempFolder.newFile("old_segment.m4a").absolutePath,
@@ -140,9 +148,106 @@ class SegmentManagerTest {
 
         coEvery { segmentDao.getSegmentsOlderThan(any()) } returns listOf(oldSegment)
 
-        segmentManager.pruneOldSegments()
+        segmentManager.cleanUpSegments(liveSegmentId = null)
 
         coVerify { segmentDao.delete(oldSegment) }
+    }
+
+    /**
+     * #195: a row left open by a session whose recorder was stopped holds real audio. Finalizing
+     * it from the file's own duration keeps that audio and takes it out of every range query.
+     */
+    @Test
+    fun `an orphan whose file reports a duration is finalized from that duration`() = runTest {
+        val orphan = orphanWithFiles("readable", startTime = 5_000L)
+        probedDurations["readable.m4a"] = 42_500L
+        coEvery { segmentDao.getIncompleteSegments() } returns listOf(orphan)
+        val updated = slot<SegmentEntity>()
+        coEvery { segmentDao.update(capture(updated)) } returns Unit
+
+        segmentManager.cleanUpSegments(liveSegmentId = null)
+
+        assertTrue(updated.captured.isComplete)
+        assertEquals(47_500L, updated.captured.endTime)
+        assertEquals(42_500L, updated.captured.durationMs)
+        coVerify(exactly = 0) { segmentDao.delete(any()) }
+        assertTrue("A repaired segment keeps its audio", File(orphan.filePath).exists())
+    }
+
+    /** A file cut short by a process kill has no MOOV atom: nothing can read it, so it goes. */
+    @Test
+    fun `an orphan whose file cannot be read is discarded with both files`() = runTest {
+        val orphan = orphanWithFiles("truncated")
+        coEvery { segmentDao.getIncompleteSegments() } returns listOf(orphan)
+
+        segmentManager.cleanUpSegments(liveSegmentId = null)
+
+        coVerify { segmentDao.delete(orphan) }
+        coVerify(exactly = 0) { segmentDao.update(any()) }
+        assertFalse(File(orphan.filePath).exists())
+        assertFalse(File(orphan.waveformPath).exists())
+    }
+
+    /** The test is "not the live row", never an age: #239 removes every wall-clock rule. */
+    @Test
+    fun `a recent orphan is cleaned up just like an old one`() = runTest {
+        val orphan = orphanWithFiles("recent", startTime = System.currentTimeMillis())
+        coEvery { segmentDao.getIncompleteSegments() } returns listOf(orphan)
+
+        segmentManager.cleanUpSegments(liveSegmentId = null)
+
+        coVerify { segmentDao.delete(orphan) }
+    }
+
+    @Test
+    fun `the live segment is never touched`() = runTest {
+        val live = orphanWithFiles("live")
+        coEvery { segmentDao.getIncompleteSegments() } returns listOf(live)
+
+        segmentManager.cleanUpSegments(liveSegmentId = live.id)
+
+        coVerify(exactly = 0) { segmentDao.delete(any()) }
+        coVerify(exactly = 0) { segmentDao.update(any()) }
+        assertTrue(File(live.filePath).exists())
+    }
+
+    /** Outside the service the caller cannot name the live row, so it must not run at all. */
+    @Test
+    fun `nothing is cleaned up when the caller refuses under the lock`() = runTest {
+        val orphan = orphanWithFiles("would-be-live")
+        coEvery { segmentDao.getIncompleteSegments() } returns listOf(orphan)
+
+        val ran = segmentManager.cleanUpSegments(liveSegmentId = null) { false }
+
+        assertFalse(ran)
+        coVerify(exactly = 0) { segmentDao.getIncompleteSegments() }
+        coVerify(exactly = 0) { segmentDao.delete(any()) }
+        coVerify(exactly = 0) { segmentDao.getSegmentsOlderThan(any()) }
+    }
+
+    /**
+     * An app-start cleanup checks that recording is off and then works through the rows. A
+     * service starting in between must not get its first row in before that cleanup is done, or
+     * the cleanup would find the live row and discard it as an orphan.
+     */
+    @Test
+    fun `a new segment row waits for a cleanup already running`() = runTest {
+        val events = mutableListOf<String>()
+        coEvery { segmentDao.getIncompleteSegments() } coAnswers {
+            delay(1_000)
+            events += "cleanup listed rows"
+            emptyList()
+        }
+        coEvery { segmentDao.insert(any()) } answers { events += "row inserted" }
+
+        val cleanup = launch { segmentManager.cleanUpSegments(liveSegmentId = null) }
+        runCurrent()
+        val insert = launch { segmentManager.createSegmentEntry(segmentManager.prepareSegment(1L)) }
+        advanceUntilIdle()
+        cleanup.join()
+        insert.join()
+
+        assertEquals(listOf("cleanup listed rows", "row inserted"), events)
     }
 
     @Test
@@ -211,6 +316,16 @@ class SegmentManagerTest {
 
         coVerify { segmentDao.delete(segment) }
     }
+
+    private fun orphanWithFiles(name: String, startTime: Long = 1_000L) = SegmentEntity(
+        id = "$name-id",
+        filePath = tempFolder.newFile("$name.m4a").absolutePath,
+        waveformPath = tempFolder.newFile("$name.bin").absolutePath,
+        startTime = startTime,
+        endTime = 0L,
+        durationMs = 0L,
+        isComplete = false
+    )
 
     private fun segmentEntity(audioPath: String, waveformPath: String) = SegmentEntity(
         id = "segment-id",

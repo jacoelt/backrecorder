@@ -5,6 +5,8 @@ import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.data.db.SegmentEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -17,7 +19,8 @@ import javax.inject.Singleton
 @Singleton
 class SegmentManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val segmentDao: SegmentDao
+    private val segmentDao: SegmentDao,
+    private val durationProbe: AudioDurationProbe
 ) {
     companion object {
         const val SEGMENT_DURATION_MS = 60_000L // 1 minute
@@ -30,6 +33,14 @@ class SegmentManager @Inject constructor(
             DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
                 .withZone(ZoneId.systemDefault())
     }
+
+    /**
+     * Held by every write that creates, closes or removes a row, so [cleanUpSegments] decides what
+     * is an orphan against a table no one else is changing. In particular an app-start cleanup
+     * checks that recording is off *under* this lock, and the service cannot insert its first row
+     * until the lock is free — so that cleanup can never take a live row for an orphan.
+     */
+    private val housekeepingMutex = Mutex()
 
     private val segmentDir: File
         get() = File(context.cacheDir, SEGMENT_DIR).also { it.mkdirs() }
@@ -68,7 +79,7 @@ class SegmentManager @Inject constructor(
         )
     }
 
-    suspend fun createSegmentEntry(newSegment: NewSegment): SegmentEntity {
+    suspend fun createSegmentEntry(newSegment: NewSegment): SegmentEntity = housekeepingMutex.withLock {
         val segment = SegmentEntity(
             id = newSegment.id,
             filePath = newSegment.audioFile.absolutePath,
@@ -79,11 +90,15 @@ class SegmentManager @Inject constructor(
             isComplete = false
         )
         segmentDao.insert(segment)
-        return segment
+        segment
     }
 
-    suspend fun finalizeSegment(segmentId: String, endTime: Long) {
-        val segment = segmentDao.getById(segmentId) ?: return
+    suspend fun finalizeSegment(segmentId: String, endTime: Long) = housekeepingMutex.withLock {
+        val segment = segmentDao.getById(segmentId) ?: return@withLock
+        finalize(segment, endTime)
+    }
+
+    private suspend fun finalize(segment: SegmentEntity, endTime: Long) {
         segmentDao.update(
             segment.copy(
                 endTime = endTime,
@@ -100,21 +115,56 @@ class SegmentManager @Inject constructor(
      * *complete* rows, so without this an abandoned segment's row and its empty `.m4a` would stay
      * in the database for good, and `getSegmentsInRange` matches every incomplete row forever.
      */
-    suspend fun discardSegment(segmentId: String) {
-        val segment = segmentDao.getById(segmentId) ?: return
+    suspend fun discardSegment(segmentId: String) = housekeepingMutex.withLock {
+        val segment = segmentDao.getById(segmentId) ?: return@withLock
+        delete(segment)
+    }
+
+    private suspend fun delete(segment: SegmentEntity) {
         File(segment.filePath).delete()
         File(segment.waveformPath).delete()
         segmentDao.delete(segment)
     }
 
-    suspend fun pruneOldSegments() {
-        val cutoff = System.currentTimeMillis() - BUFFER_DURATION_MS
-        val oldSegments = segmentDao.getSegmentsOlderThan(cutoff)
-        for (segment in oldSegments) {
-            File(segment.filePath).delete()
-            File(segment.waveformPath).delete()
-            segmentDao.delete(segment)
+    /**
+     * The one place the buffer is tidied: orphan rows are repaired or discarded, then old segments
+     * are pruned. Returns false, having done nothing, when [proceed] refuses under the lock.
+     *
+     * **An orphan is any incomplete row other than [liveSegmentId], whatever its age (#195).** It
+     * has no audio the recorder is still writing, yet `getSegmentsInRange` matches it for every
+     * range and the main screen's axis starts at it — one left on a phone stretched a 24h buffer
+     * to four days. Age cannot be the test, because #239 removes every wall-clock rule.
+     *
+     * A file that reports a duration was stopped cleanly and keeps its audio, with `endTime` taken
+     * from that duration since the clock that would have stamped it is long gone. A file that does
+     * not (a process kill cuts it before the MOOV atom) is discarded with its waveform: at most the
+     * minute that was being recorded.
+     *
+     * Callers must guarantee [liveSegmentId] is the only row being recorded into. The service
+     * passes its own under its rotation lock; anything outside the service must pass a [proceed]
+     * that is false while the service runs, since it cannot name the live row.
+     */
+    suspend fun cleanUpSegments(
+        liveSegmentId: String?,
+        proceed: () -> Boolean = { true }
+    ): Boolean = housekeepingMutex.withLock {
+        if (!proceed()) return@withLock false
+        for (orphan in segmentDao.getIncompleteSegments()) {
+            if (orphan.id == liveSegmentId) continue
+            val durationMs = durationProbe.durationMs(File(orphan.filePath))
+            if (durationMs != null) {
+                finalize(orphan, orphan.startTime + durationMs)
+            } else {
+                delete(orphan)
+            }
         }
+        pruneOldSegments()
+        true
+    }
+
+    private suspend fun pruneOldSegments() {
+        val cutoff = System.currentTimeMillis() - BUFFER_DURATION_MS
+        segmentDao.getSegmentsOlderThan(cutoff).forEach { delete(it) }
     }
 
     suspend fun getSegmentsInRange(startTime: Long, endTime: Long): List<SegmentEntity> {

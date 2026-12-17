@@ -9,10 +9,13 @@ import com.backrecorderapp.data.cloud.CloudSyncManager
 import com.backrecorderapp.data.cloud.DriveAuthManager
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
+import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.diagnostics.CrashContextKeys
 import com.backrecorderapp.diagnostics.DiagnosticsConsentGate
 import com.backrecorderapp.notification.NotificationChannels
+import com.backrecorderapp.service.RecordingService
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +34,7 @@ class BackRecorderApp : Application() {
     @Inject lateinit var crashContextKeys: CrashContextKeys
     @Inject lateinit var analyticsConsentGate: AnalyticsConsentGate
     @Inject lateinit var analyticsUserProperties: AnalyticsUserProperties
+    @Inject lateinit var segmentManager: SegmentManager
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -50,7 +54,28 @@ class BackRecorderApp : Application() {
         analyticsUserProperties.start()
         NotificationChannels.createAll(this)
         billingRepository.connect()
+        cleanUpLeftoverSegments()
         resumeCloudSync()
+    }
+
+    /**
+     * Repairs the rows a killed or failed session left open (#195), so the main screen's buffer
+     * and the next save see them fixed without waiting for a recording to start. Skipped while the
+     * service runs (`BootReceiver` or crash recovery may have started it already): only the
+     * service knows which incomplete row is live.
+     */
+    private fun cleanUpLeftoverSegments() {
+        appScope.launch {
+            try {
+                segmentManager.cleanUpSegments(liveSegmentId = null) {
+                    !RecordingService.isRunning.value
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not clean up leftover segments at launch", e)
+            }
+        }
     }
 
     /**

@@ -306,7 +306,10 @@ class RecordingService : Service() {
         // first start opens is the one a stop seconds later has to close, and that close runs on
         // another thread (#62): publishing it outside the lock leaves it unsynchronized with the
         // read that matters most.
-        rotationMutex.withLock { startNewSegment() }
+        rotationMutex.withLock {
+            cleanUpSegmentsBeforeFirstSegment()
+            startNewSegment()
+        }
         startAmplitudeCapture()
 
         rotationJob = serviceScope.launch {
@@ -358,6 +361,22 @@ class RecordingService : Service() {
                     throw e
                 }
             }
+        }
+    }
+
+    /**
+     * Repairs or discards the rows earlier sessions left open (#195) before this one opens its
+     * own, so no row this session creates can be mistaken for one. A failure is logged and the
+     * recording goes ahead: the next rotation tries again, and refusing to record over leftover
+     * rows would cost the user the audio they started this for.
+     */
+    private suspend fun cleanUpSegmentsBeforeFirstSegment() {
+        try {
+            segmentManager.cleanUpSegments(liveSegmentId = null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not clean up leftover segments before recording", e)
         }
     }
 
@@ -489,7 +508,7 @@ class RecordingService : Service() {
                 waveformRepository.saveAmplitudes(file, amplitudes)
             }
             segmentManager.finalizeSegment(segmentToFinalize.id, System.currentTimeMillis())
-            segmentManager.pruneOldSegments()
+            segmentManager.cleanUpSegments(liveSegmentId = segmentToFinalize.id)
             null
         } catch (e: CancellationException) {
             throw e
