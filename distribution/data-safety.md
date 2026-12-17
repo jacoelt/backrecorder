@@ -1,6 +1,6 @@
 # Data safety: what the code collects
 
-`distribution/data-safety.csv` is the Play Console's **Data safety** declaration, kept exactly as the Console exports it. `.github/workflows/data-safety.yml` submits it to Play on every push to `main` that changes it, or on a manual dispatch from `main`. This file is what a reviewer checks the CSV against. The CSV is not committed yet: it waits on the owner's Console export (App content → Data safety → Export to CSV), because the API cannot read the live form. It lists, for each kind of data, the code that touches it, where the data goes, and what gates it.
+`distribution/data-safety.csv` is the Play Console's **Data safety** declaration, kept exactly as the Console exports it. `.github/workflows/data-safety.yml` submits it to Play on every push to `main` that changes it, or on a manual dispatch from `main`. This file is what a reviewer checks the CSV against. The CSV was seeded from the owner's Console export (App content → Data safety → Export to CSV), because the API cannot read the live form, and was then corrected against this file (#245). A merge only submits it: the owner then sends the change for review from the Console's Publishing overview, and Play reviews it from there. It lists, for each kind of data, the code that touches it, where the data goes, and what gates it.
 
 The CSV decides what is declared. This file only records what the code does. When the two disagree, either the code changed without the declaration, or the declaration is wrong. In both cases fix the CSV, or this file, in the same PR.
 
