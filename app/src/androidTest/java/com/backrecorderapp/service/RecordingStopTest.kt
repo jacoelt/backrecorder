@@ -143,8 +143,8 @@ class RecordingStopTest {
     /**
      * The segment that is still recording when the service stops has to be closed by somebody.
      * No stop path used to do it, so its row stayed `isComplete = 0` with `endTime` and
-     * `durationMs` zero — a row `pruneOldSegments` can never reclaim, because it only deletes
-     * complete rows, and one that `getSegmentsInRange` matches on every later save (#62).
+     * `durationMs` zero — a row the prune skips, because it only deletes complete rows, and one that
+     * `getSegmentsInRange` matches on every later save until `cleanUpSegments` reaches it (#62, #195).
      *
      * Fails without the fix: the row is still incomplete once the service has gone.
      */

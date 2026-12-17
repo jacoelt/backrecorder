@@ -91,7 +91,8 @@ class RecordingService : Service() {
          * `recorder.stop()`, and `onDestroy` does not wait for it; a start right after brings up a
          * new instance whose first act is to tidy incomplete rows. With a lock of its own, that
          * tidy probed the old instance's half-written file, found no MOOV atom and discarded the
-         * minute being closed. Sharing the lock makes it wait for that rotation and the close.
+         * minute being closed. Sharing the lock makes it wait for that rotation; a close that runs
+         * after the tidy finds its row already finalized and leaves it alone.
          */
         private val rotationMutex = Mutex()
 
@@ -516,9 +517,7 @@ class RecordingService : Service() {
                 waveformRepository.saveAmplitudes(file, amplitudes)
             }
             segmentManager.finalizeSegment(segmentToFinalize.id, System.currentTimeMillis())
-            // No row is live between this finalize and the reopen below; the id only restates
-            // that, and null would behave the same.
-            segmentManager.cleanUpSegments(liveSegmentId = segmentToFinalize.id)
+            segmentManager.cleanUpSegments(liveSegmentId = null)
             null
         } catch (e: CancellationException) {
             throw e

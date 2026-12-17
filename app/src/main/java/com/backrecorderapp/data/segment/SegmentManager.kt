@@ -95,6 +95,9 @@ class SegmentManager @Inject constructor(
 
     suspend fun finalizeSegment(segmentId: String, endTime: Long) = housekeepingMutex.withLock {
         val segment = segmentDao.getById(segmentId) ?: return@withLock
+        // A stopped instance's close can land after a restart's cleanup already repaired this row
+        // from the file's own duration; stamping "now" over it would stretch it into the new session.
+        if (segment.isComplete) return@withLock
         finalize(segment, endTime)
     }
 

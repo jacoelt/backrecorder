@@ -135,6 +135,18 @@ class SegmentManagerTest {
     }
 
     @Test
+    fun `finalizeSegment leaves an already complete row alone`() = runTest {
+        coEvery { segmentDao.getById("done") } returns SegmentEntity(
+            id = "done", filePath = "", waveformPath = "",
+            startTime = 1_000L, endTime = 43_500L, durationMs = 42_500L, isComplete = true
+        )
+
+        segmentManager.finalizeSegment("done", 999_000L)
+
+        coVerify(exactly = 0) { segmentDao.update(any()) }
+    }
+
+    @Test
     fun `cleanUpSegments prunes complete segments older than 24h`() = runTest {
         val oldSegment = SegmentEntity(
             id = "old-id",
