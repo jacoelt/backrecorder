@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.backrecorderapp.MainActivity
 import com.backrecorderapp.data.db.SegmentDao
+import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
 import com.backrecorderapp.testing.PreferenceSnapshot
@@ -22,6 +23,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -191,7 +193,75 @@ class RecordingStopTest {
         }
     }
 
+    /**
+     * #195: rows left open by an earlier session are tidied before the next one records. A row
+     * whose file was stopped cleanly keeps its audio and is finalized from the file's duration; a
+     * row whose file holds nothing readable (a process kill's leftover) goes, files and all. Both
+     * are seeded hours old, older than any live session: age is never the test. The repairable one
+     * stays inside the 24h buffer, or the prune that follows the repair would take it away.
+     *
+     * Fails without the fix: both orphans are still incomplete once the next session has started.
+     */
+    @Test
+    fun startingARecordingRepairsOrDiscardsOrphanRows() = runBlocking {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        RecordingService.start(appContext)
+        awaitRecordingService(running = true)
+        recorderFactory.awaitRecorder(index = 0).feed(FED_DURATION_MS)
+        stopRecordingAndSettle(recorderFactory)
+        awaitUntil("The first session's segment was never closed") {
+            segmentDao.getAllSegments().first().singleOrNull()?.isComplete == true
+        }
+
+        val hoursAgo = System.currentTimeMillis() - ORPHAN_AGE_MS
+        val readable = segmentDao.getAllSegments().first().single().copy(
+            startTime = hoursAgo,
+            endTime = 0L,
+            durationMs = 0L,
+            isComplete = false
+        )
+        segmentDao.update(readable)
+        val truncatedAudio = File(appContext.cacheDir, "segments/truncated.m4a").apply { createNewFile() }
+        val truncatedWaveform = File(appContext.cacheDir, "waveforms/truncated.bin").apply { createNewFile() }
+        val truncated = SegmentEntity(
+            id = "truncated-orphan",
+            filePath = truncatedAudio.absolutePath,
+            waveformPath = truncatedWaveform.absolutePath,
+            startTime = hoursAgo + 1,
+            endTime = 0L,
+            durationMs = 0L,
+            isComplete = false
+        )
+        segmentDao.insert(truncated)
+
+        RecordingService.start(appContext)
+        awaitRecordingService(running = true)
+        recorderFactory.awaitRecorder(index = 1)
+
+        awaitUntil("The orphan rows were not tidied when recording started (#195)") {
+            val rows = segmentDao.getAllSegments().first()
+            rows.none { it.id == truncated.id } &&
+                rows.firstOrNull { it.id == readable.id }?.isComplete == true
+        }
+
+        val repaired = segmentDao.getById(readable.id)!!
+        assertTrue(
+            "The repaired segment's duration ${repaired.durationMs} ms is not the audio it holds",
+            repaired.durationMs in (FED_DURATION_MS / 2)..(FED_DURATION_MS * 2)
+        )
+        assertEquals(repaired.startTime + repaired.durationMs, repaired.endTime)
+        assertTrue("The repaired segment's audio was deleted", File(repaired.filePath).length() > 0)
+        assertFalse("The unreadable orphan's audio was left behind", truncatedAudio.exists())
+        assertFalse("The unreadable orphan's waveform was left behind", truncatedWaveform.exists())
+
+        val live = segmentDao.getAllSegments().first().filterNot { it.id == readable.id }
+        assertEquals("The live segment was touched by the cleanup", 1, live.size)
+        assertFalse(live.single().isComplete)
+    }
+
     private companion object {
+        const val ORPHAN_AGE_MS = 2L * 60 * 60 * 1000
         const val FED_DURATION_MS = 1_000L
         const val SESSIONS = 2
     }
