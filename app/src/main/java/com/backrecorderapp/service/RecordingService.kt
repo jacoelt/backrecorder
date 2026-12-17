@@ -518,6 +518,8 @@ class RecordingService : Service() {
                 waveformRepository.saveAmplitudes(file, amplitudes)
             }
             segmentManager.finalizeSegment(segmentToFinalize.id, System.currentTimeMillis())
+            // No live row to protect: the closed one is complete and the next is not inserted
+            // until startNewSegment() below, all under rotationMutex. This also does the prune.
             segmentManager.cleanUpSegments(liveSegmentId = null)
             null
         } catch (e: CancellationException) {
