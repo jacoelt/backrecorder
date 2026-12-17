@@ -222,7 +222,11 @@ class RecordingStopTest {
             isComplete = false
         )
         segmentDao.update(readable)
-        val truncatedAudio = File(appContext.cacheDir, "segments/truncated.m4a").apply { createNewFile() }
+        // A process kill stops the file before the MOOV atom, which the muxer writes last: half
+        // of a real segment is that file, non-empty and unreadable.
+        val truncatedAudio = File(appContext.cacheDir, "segments/truncated.m4a").apply {
+            writeBytes(File(readable.filePath).readBytes().let { it.copyOf(it.size / 2) })
+        }
         val truncatedWaveform = File(appContext.cacheDir, "waveforms/truncated.bin").apply { createNewFile() }
         val truncated = SegmentEntity(
             id = "truncated-orphan",

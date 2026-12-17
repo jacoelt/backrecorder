@@ -188,7 +188,7 @@ class SegmentManagerTest {
         assertFalse(File(orphan.waveformPath).exists())
     }
 
-    /** The test is "not the live row", never an age: #239 removes every wall-clock rule. */
+    /** The test is "not the live row", never an age: a recent incomplete row is not live by being recent. */
     @Test
     fun `a recent orphan is cleaned up just like an old one`() = runTest {
         val orphan = orphanWithFiles("recent", startTime = System.currentTimeMillis())

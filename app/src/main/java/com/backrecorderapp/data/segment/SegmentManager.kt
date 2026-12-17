@@ -113,7 +113,7 @@ class SegmentManager @Inject constructor(
      *
      * For a segment that was reserved but never actually recorded: `pruneOldSegments` only deletes
      * *complete* rows, so without this an abandoned segment's row and its empty `.m4a` would stay
-     * in the database for good, and `getSegmentsInRange` matches every incomplete row forever.
+     * until [cleanUpSegments] next ran, matched by every `getSegmentsInRange` in the meantime.
      */
     suspend fun discardSegment(segmentId: String) = housekeepingMutex.withLock {
         val segment = segmentDao.getById(segmentId) ?: return@withLock
@@ -132,8 +132,9 @@ class SegmentManager @Inject constructor(
      *
      * **An orphan is any incomplete row other than [liveSegmentId], whatever its age (#195).** It
      * has no audio the recorder is still writing, yet `getSegmentsInRange` matches it for every
-     * range and the main screen's axis starts at it — one left on a phone stretched a 24h buffer
-     * to four days. Age cannot be the test, because #239 removes every wall-clock rule.
+     * range and the main screen's axis starts at it. Age cannot be the test: a row is live only
+     * because the service names it, so how old an incomplete row is says nothing about whether it
+     * is still being written.
      *
      * A file that reports a duration was stopped cleanly and keeps its audio, with `endTime` taken
      * from that duration since the clock that would have stamped it is long gone. A file that does
