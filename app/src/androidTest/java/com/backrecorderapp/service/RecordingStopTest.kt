@@ -9,6 +9,7 @@ import com.backrecorderapp.MainActivity
 import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
+import com.backrecorderapp.data.segment.MediaExtractorDurationProbe
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
 import com.backrecorderapp.testing.PreferenceSnapshot
 import com.backrecorderapp.testing.appContext
@@ -25,12 +26,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.io.File
+import java.nio.ByteBuffer
 import javax.inject.Inject
 
 /**
@@ -222,11 +225,23 @@ class RecordingStopTest {
             isComplete = false
         )
         segmentDao.update(readable)
-        // A process kill stops the file before the MOOV atom, which the muxer writes last: half
-        // of a real segment is that file, non-empty and unreadable.
+        // A process kill leaves a file with no MOOV atom: the muxer writes it only at stop. Cutting
+        // a finished file short is not enough, since a streamable MP4 can carry MOOV right after
+        // `ftyp`, so this keeps only the real file's `ftyp` box and follows it with an empty `mdat`.
+        val finished = File(readable.filePath).readBytes()
+        val ftypSize = ByteBuffer.wrap(finished, 0, 4).int
+        val mdatPayload = 4_096
         val truncatedAudio = File(appContext.cacheDir, "segments/truncated.m4a").apply {
-            writeBytes(File(readable.filePath).readBytes().let { it.copyOf(it.size / 2) })
+            writeBytes(
+                finished.copyOf(ftypSize) +
+                    ByteBuffer.allocate(8).putInt(8 + mdatPayload).put("mdat".toByteArray()).array() +
+                    ByteArray(mdatPayload)
+            )
         }
+        assertNull(
+            "The seeded orphan must be unreadable for this test to mean anything",
+            MediaExtractorDurationProbe().durationMs(truncatedAudio)
+        )
         val truncatedWaveform = File(appContext.cacheDir, "waveforms/truncated.bin").apply { createNewFile() }
         val truncated = SegmentEntity(
             id = "truncated-orphan",

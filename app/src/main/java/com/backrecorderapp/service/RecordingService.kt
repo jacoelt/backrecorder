@@ -235,9 +235,9 @@ class RecordingService : Service() {
         // unconditionally, so a double tap — `MainViewModel.toggleRecording` reads `isRecording`,
         // which lags `RecordingService.isRunning` — or `BootReceiver` racing an app-initiated
         // start opened another recorder over the top of the live one, leaving the first holding
-        // the microphone for the life of the process and its row `isComplete = 0`, and
-        // overwrote `rotationJob` and `flushJob` without cancelling them, leaving two rotation
-        // loops racing for the rest of the session (#61).
+        // the microphone for the life of the process and leaving its row `isComplete = 0` until a
+        // later cleanup reached it (#195), and overwrote `rotationJob` and `flushJob` without
+        // cancelling them, leaving two rotation loops racing for the rest of the session (#61).
         if (recordingStarted) {
             Log.i(TAG, "Already recording; ignoring a duplicate start")
             return START_STICKY
@@ -386,6 +386,7 @@ class RecordingService : Service() {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Could not clean up leftover segments before recording", e)
+            crashReporter.recordNonFatal(e, "segment_cleanup_failed")
         }
     }
 
