@@ -87,6 +87,16 @@ class RecordingService : Service() {
         private val flushCoordinator = FlushCoordinator()
 
         /**
+         * Process-wide rather than per instance (#195). A stop can land while a rotation is inside
+         * `recorder.stop()`, and `onDestroy` does not wait for it; a start right after brings up a
+         * new instance whose first act is to tidy incomplete rows. With a lock of its own, that
+         * tidy probed the old instance's half-written file, found no MOOV atom and discarded the
+         * minute being closed. Sharing the lock makes it wait for that rotation; a close that runs
+         * after the tidy finds its row already finalized and leaves it alone.
+         */
+        private val rotationMutex = Mutex()
+
+        /**
          * Force the current in-progress segment to be finalized (MOOV atom written)
          * so it can be read by MediaExtractor. Suspends until the rotation completes.
          * Returns immediately if the service is not running.
@@ -127,7 +137,6 @@ class RecordingService : Service() {
     @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val rotationMutex = Mutex()
 
     /**
      * Written by the rotation coroutine, read by the amplitude coroutine on another
@@ -226,9 +235,9 @@ class RecordingService : Service() {
         // unconditionally, so a double tap — `MainViewModel.toggleRecording` reads `isRecording`,
         // which lags `RecordingService.isRunning` — or `BootReceiver` racing an app-initiated
         // start opened another recorder over the top of the live one, leaving the first holding
-        // the microphone for the life of the process and its row `isComplete = 0` for good, and
-        // overwrote `rotationJob` and `flushJob` without cancelling them, leaving two rotation
-        // loops racing for the rest of the session (#61).
+        // the microphone for the life of the process and leaving its row `isComplete = 0` until a
+        // later cleanup reached it (#195), and overwrote `rotationJob` and `flushJob` without
+        // cancelling them, leaving two rotation loops racing for the rest of the session (#61).
         if (recordingStarted) {
             Log.i(TAG, "Already recording; ignoring a duplicate start")
             return START_STICKY
@@ -292,10 +301,10 @@ class RecordingService : Service() {
         // harmless.
         stopCurrentRecording()
         // The segment that was open has to be closed by somebody. No stop path used to do it, so
-        // its row stayed `isComplete = 0` with `endTime` and `durationMs` zero, for good: a row
-        // `pruneOldSegments` can never reclaim (it only deletes complete rows) and that
-        // `getSegmentsInRange` matches on every later save, one per recording session for the life
-        // of the install (#62). This is launched, never awaited — see `closeOpenSegment`.
+        // its row stayed `isComplete = 0` with `endTime` and `durationMs` zero: a row the prune
+        // skips (it only deletes complete rows) and that `getSegmentsInRange` matches on every
+        // later save until `cleanUpSegments` reaches it (#62, #195). This is launched, never
+        // awaited — see `closeOpenSegment`.
         closeOpenSegment()
         serviceScope.cancel()
         releaseWakeLock()
@@ -306,7 +315,10 @@ class RecordingService : Service() {
         // first start opens is the one a stop seconds later has to close, and that close runs on
         // another thread (#62): publishing it outside the lock leaves it unsynchronized with the
         // read that matters most.
-        rotationMutex.withLock { startNewSegment() }
+        rotationMutex.withLock {
+            cleanUpSegmentsBeforeFirstSegment()
+            startNewSegment()
+        }
         startAmplitudeCapture()
 
         rotationJob = serviceScope.launch {
@@ -358,6 +370,23 @@ class RecordingService : Service() {
                     throw e
                 }
             }
+        }
+    }
+
+    /**
+     * Repairs or discards the rows earlier sessions left open (#195) before this one opens its
+     * own, so no row this session creates can be mistaken for one. A failure is logged and the
+     * recording goes ahead: the next rotation tries again, and refusing to record over leftover
+     * rows would cost the user the audio they started this for.
+     */
+    private suspend fun cleanUpSegmentsBeforeFirstSegment() {
+        try {
+            segmentManager.cleanUpSegments(liveSegmentId = null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not clean up leftover segments before recording", e)
+            crashReporter.recordNonFatal(e, "segment_cleanup_failed")
         }
     }
 
@@ -489,7 +518,9 @@ class RecordingService : Service() {
                 waveformRepository.saveAmplitudes(file, amplitudes)
             }
             segmentManager.finalizeSegment(segmentToFinalize.id, System.currentTimeMillis())
-            segmentManager.pruneOldSegments()
+            // No live row to protect: the closed one is complete and the next is not inserted
+            // until startNewSegment() below, all under rotationMutex. This also does the prune.
+            segmentManager.cleanUpSegments(liveSegmentId = null)
             null
         } catch (e: CancellationException) {
             throw e
