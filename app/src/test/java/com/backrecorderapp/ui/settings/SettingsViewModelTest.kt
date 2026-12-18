@@ -68,7 +68,6 @@ private suspend fun ReceiveTurbine<SettingsUiState>.awaitUntil(
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 
-
     private lateinit var appPreferences: AppPreferences
     private lateinit var billingRepository: BillingRepository
     private lateinit var subscriptionGate: SubscriptionGate
