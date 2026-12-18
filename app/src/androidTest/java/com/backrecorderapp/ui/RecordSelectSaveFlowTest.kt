@@ -540,9 +540,8 @@ class RecordSelectSaveFlowTest {
     /**
      * Drags one waveform handle from [fromFraction] to [toFraction] of the canvas width.
      *
-     * `WaveformView` runs a custom `awaitEachGesture` loop with dedicated handle zones above and
-     * below the waveform, so the press has to land in the right zone: when both handles are within
-     * the hit width the loop disambiguates them by 2D distance to the visible tab.
+     * `WaveformView` runs a custom `awaitEachGesture` loop in which the start handle owns the top
+     * half and the end handle the bottom half, so the press has to land in the right half.
      */
     private fun dragHandle(isStart: Boolean, fromFraction: Float, toFraction: Float) {
         val before = selectedDurationMs()
