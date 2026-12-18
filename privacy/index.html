@@ -42,7 +42,7 @@
                 <li>If you connect Google Drive (premium), recordings are uploaded only to <em>your own</em> Google Drive account.</li>
                 <li>Crash and error reports are <strong>off unless you turn them on</strong>. When on, they are sent to the developer through Google’s Firebase Crashlytics and never include your recordings, file names or Google account.</li>
                 <li>Subscriptions are bought and paid for through Google Play. The app never sees your payment details.</li>
-                <li>The app contains no advertising and no analytics, and does not read your advertising ID.</li>
+                <li>The app contains no advertising and does not track how you use it or read your advertising ID. Crash reports, if you allow them, are what Google Play’s Data safety section lists under “Analytics”.</li>
             </ul>
         </div>
     </section>
@@ -50,8 +50,8 @@
     <h2>1. Data the app handles</h2>
     <p>
         BackRecorder records audio to files stored on your device. Recorded audio leaves the device only if you connect Google Drive (section 2).
-        Apart from that, information leaves the device in only two cases, both described below: crash and error reports, if you allow them (section 3),
-        and subscription purchases, which are handled by Google Play (section 4).
+        Apart from that, information leaves the device in only three cases, all described below: crash and error reports, if you allow them (section 3),
+        subscription purchases, which are handled by Google Play (section 4), and Android’s own backup of the app’s data to your Google account (section 7).
     </p>
     <p>
         The app does not ask for your name, does not read your contacts or location, and does not create an account with the developer.
@@ -105,7 +105,7 @@
     <ul>
         <li>We do not collect or store your recordings or files on any developer-controlled backend.</li>
         <li>We do not sell, rent, or otherwise monetize your recordings or your data.</li>
-        <li>We do not show ads, use analytics or advertising tracking, or read your advertising ID.</li>
+        <li>We do not show ads, track how you use the app, use advertising tracking, or read your advertising ID.</li>
         <li>We do not use your recordings for analytics, machine learning, or similar processing.</li>
     </ul>
 
@@ -154,7 +154,7 @@
         syncs with your cloud storage (for example Drive was disconnected, uploads were turned off, or the app was
         removed), those copies remain until you delete them via your cloud provider.
         Saved recordings are your own files and are not affected by this.
-        Recovery folders the app creates in your cloud storage after a long interruption remain there until you delete them via your cloud provider.
+        After a long interruption, the app moves the expired copies from BackRecorder/staging into a recovery folder in your cloud storage instead of deleting them; recovery folders remain there until you delete them via your cloud provider.
         <br/>
         Crash and error reports are kept by Google for 90 days (section 3).
     </p>
