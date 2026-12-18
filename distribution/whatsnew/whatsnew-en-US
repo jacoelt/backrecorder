@@ -1,5 +1,5 @@
-- Selections no longer jump days after an interrupted recording, and saving no longer stalls on an unfinished minute.
-- Selection handles can be grabbed at the waveform's edges.
-- A selection at the live edge keeps its length, so a free "15 min" save no longer asks to upgrade.
-- Recorded audio is kept after a stop: the last 24h stays up to 3 days, pauses show, and you are warned before deletion.
-- After a phone restart, you are told recording stopped and can resume it in one tap.
+- Selections no longer jump days after an interrupted recording; saving no longer stalls on an open minute.
+- Selection handles can be grabbed at the waveform's edges, and dragging no longer crashes.
+- A live-edge selection keeps its length, so a free "15 min" save no longer asks to upgrade.
+- Recorded audio is kept after a stop: the last 24h stays up to 3 days, pauses show, and you're warned before deletion.
+- After a phone restart, you're told recording stopped and can resume it in one tap.

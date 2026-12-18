@@ -341,7 +341,7 @@ class MainViewModel @Inject constructor(
                     (edgeWasLive && (isRecording || liveSegmentOpen))
                 edgeWasLive = edgeIsLive
 
-                val selectionEnd = when {
+                val unfittedEnd = when {
                     // Both ends wait for the first segment: an end set on an empty buffer would sit
                     // before the start the first segment gives, an inverted selection.
                     previous.selectionEndTime == 0L -> if (segments.isEmpty()) 0L else bufferEnd
@@ -355,13 +355,18 @@ class MainViewModel @Inject constructor(
                 // against now, so an end that grew alone turned a free "15 min" into an upgrade
                 // prompt about a minute later.
                 val timeline = RecordedTimeline.of(segments, bufferEnd)
-                val selectionStart = when {
-                    previous.selectionStartTime == 0L -> {
-                        requestedSelectionLength = DEFAULT_SELECTION_MS
-                        timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS)
-                    }
-                    selectionFollowsLiveEdge -> windowStart(selectionEnd, timeline, previous)
+                val unfittedStart = when {
+                    previous.selectionStartTime == 0L -> defaultSelectionStart(timeline, bufferEnd)
+                    selectionFollowsLiveEdge -> windowStart(unfittedEnd, timeline, previous)
                     else -> previous.selectionStartTime
+                }
+                // Not while the picker is open: the save reads the selection back, and a prune in
+                // that window must fail it rather than save audio the user never picked.
+                val (selectionStart, selectionEnd) = if (segments.isEmpty() || pendingSaveClaim != null) {
+                    unfittedStart to unfittedEnd
+                } else {
+                    val endIsLive = isRecording || edgeIsLive
+                    fitSelectionToBuffer(unfittedStart, unfittedEnd, bufferStart, bufferEnd, timeline, endIsLive)
                 }
 
                 _uiState.value = previous.copy(
@@ -378,6 +383,32 @@ class MainViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * A segment discarded or pruned moves the buffer's start forward under a selection the
+     * emission otherwise keeps as it was (#243). A selection ending before the new start
+     * inverted the start handle's clamp range, which crashed the drag; one only starting
+     * before it drew its handle off the waveform. The tidy discarding an orphan whose end was
+     * drawn as "now" (#195) does the same to a stopped buffer's end, mirrored. A live end is left
+     * alone: while recording it sits on the wall clock (the follow snap or a preset), past
+     * `bufferEnd`.
+     *
+     * A selection whose audio is wholly gone falls back to the default, and resets
+     * [requestedSelectionLength] with it as the first emission's default does.
+     */
+    private fun fitSelectionToBuffer(
+        start: Long,
+        end: Long,
+        bufferStart: Long,
+        bufferEnd: Long,
+        timeline: RecordedTimeline,
+        endIsLive: Boolean
+    ): Pair<Long, Long> = when {
+        end == 0L -> start to end // 0 = no selection yet (set while the buffer was empty); nothing to fit
+        end <= bufferStart || (!endIsLive && start >= bufferEnd) ->
+            defaultSelectionStart(timeline, bufferEnd) to bufferEnd
+        else -> maxOf(start, bufferStart) to if (endIsLive) end else minOf(end, bufferEnd)
     }
 
     private fun expiringAudioOf(segments: List<SegmentEntity>, isRecording: Boolean, now: Long): ExpiringAudio? =
@@ -760,8 +791,34 @@ class MainViewModel @Inject constructor(
     }
 
     private fun releasePendingSaveClaim() {
-        pendingSaveClaim?.let(saveCoordinator::release)
+        val claim = pendingSaveClaim ?: return
+        saveCoordinator.release(claim)
         pendingSaveClaim = null
+        refitSelectionToBuffer()
+    }
+
+    /** The default selection's start before [bufferEnd]; also resets [requestedSelectionLength] to its length. */
+    private fun defaultSelectionStart(timeline: RecordedTimeline, bufferEnd: Long): Long {
+        requestedSelectionLength = DEFAULT_SELECTION_MS
+        return timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS)
+    }
+
+    /**
+     * The collector skips the fit while a claim is pending, and a stopped buffer may not emit
+     * again for hours, so a prune that landed meanwhile is fitted here once the claim is gone.
+     */
+    private fun refitSelectionToBuffer() {
+        val state = _uiState.value
+        if (state.segments.isEmpty()) return
+        val (start, end) = fitSelectionToBuffer(
+            state.selectionStartTime,
+            state.selectionEndTime,
+            state.bufferStartTime,
+            state.bufferEndTime,
+            state.timeline,
+            state.isRecording || edgeWasLive
+        )
+        _uiState.value = state.copy(selectionStartTime = start, selectionEndTime = end)
     }
 
     /**
@@ -787,6 +844,8 @@ class MainViewModel @Inject constructor(
             saveCoordinator.release(claim)
             saveCoordinator.discardPickerResult(outputUri)
         }
+        // Only after saveRange has read the selection: the collector skipped the fit while the claim was held.
+        refitSelectionToBuffer()
     }
 
     /**
