@@ -1,4 +1,4 @@
-- Selections no longer jump to several days after an interrupted recording, and saving no longer stalls on an unfinished minute.
-- The selection handles can be grabbed at the very edges of the waveform.
+- Selections no longer jump days ahead after an interrupted recording, and saving no longer stalls on an unfinished minute.
+- The selection handles can be grabbed at the very edges of the waveform, and dragging them no longer crashes the app.
 - A selection at the live edge keeps its length while recording, so a free "15 min" save no longer asks to upgrade.
-- Audio is kept when recording stops: the last 24 hours of recorded audio stays up to 3 days, pauses show on the waveform, and you are warned before it is deleted.
+- Audio survives a stop: the last 24 hours recorded stay up to 3 days, pauses show on the waveform, and you are warned before deletion.

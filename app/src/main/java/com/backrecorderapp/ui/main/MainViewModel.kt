@@ -339,7 +339,7 @@ class MainViewModel @Inject constructor(
                     (edgeWasLive && (isRecording || liveSegmentOpen))
                 edgeWasLive = edgeIsLive
 
-                val selectionEnd = when {
+                val unfittedEnd = when {
                     // Both ends wait for the first segment: an end set on an empty buffer would sit
                     // before the start the first segment gives, an inverted selection.
                     previous.selectionEndTime == 0L -> if (segments.isEmpty()) 0L else bufferEnd
@@ -353,13 +353,18 @@ class MainViewModel @Inject constructor(
                 // against now, so an end that grew alone turned a free "15 min" into an upgrade
                 // prompt about a minute later.
                 val timeline = RecordedTimeline.of(segments, bufferEnd)
-                val selectionStart = when {
+                val unfittedStart = when {
                     previous.selectionStartTime == 0L -> {
                         requestedSelectionLength = DEFAULT_SELECTION_MS
                         timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS)
                     }
-                    selectionFollowsLiveEdge -> windowStart(selectionEnd, timeline, previous)
+                    selectionFollowsLiveEdge -> windowStart(unfittedEnd, timeline, previous)
                     else -> previous.selectionStartTime
+                }
+                val (selectionStart, selectionEnd) = if (segments.isEmpty()) {
+                    unfittedStart to unfittedEnd
+                } else {
+                    fitSelectionToBuffer(unfittedStart, unfittedEnd, bufferStart, bufferEnd, timeline)
                 }
 
                 _uiState.value = previous.copy(
@@ -376,6 +381,28 @@ class MainViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * A segment discarded or pruned moves the buffer's start forward under a selection the
+     * emission otherwise keeps as it was (#243). A selection ending before the new start
+     * inverted the start handle's clamp range, which crashed the drag; one only starting
+     * before it drew its handle off the waveform.
+     */
+    private fun fitSelectionToBuffer(
+        start: Long,
+        end: Long,
+        bufferStart: Long,
+        bufferEnd: Long,
+        timeline: RecordedTimeline
+    ): Pair<Long, Long> = when {
+        end == 0L -> start to end
+        end <= bufferStart -> {
+            requestedSelectionLength = DEFAULT_SELECTION_MS
+            timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS) to bufferEnd
+        }
+        start < bufferStart -> bufferStart to end
+        else -> start to end
     }
 
     private fun expiringAudioOf(segments: List<SegmentEntity>, isRecording: Boolean, now: Long): ExpiringAudio? =
