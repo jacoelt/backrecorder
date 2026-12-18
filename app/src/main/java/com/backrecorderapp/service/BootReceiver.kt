@@ -3,8 +3,10 @@ package com.backrecorderapp.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import com.backrecorderapp.data.preferences.AppPreferences
+import com.backrecorderapp.notification.notifyRecordingInterruptedByReboot
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -13,7 +15,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 /**
- * Restarts recording after a reboot when it was running at shutdown.
+ * Restarts recording after a reboot when it was running at shutdown, or, where Android withholds
+ * the microphone from a service started at boot, tells the user and offers to resume (#244).
  *
  * Dependencies are resolved through [EntryPointAccessors] rather than `@AndroidEntryPoint`, so that
  * a `BOOT_COMPLETED` broadcast arriving while no Hilt component exists is ignored instead of
@@ -38,8 +41,19 @@ class BootReceiver : BroadcastReceiver() {
             appPreferences.wasRecordingBeforeShutdown.first()
         }
 
-        if (wasRecording) {
-            RecordingService.start(context)
+        when (bootRestartFor(wasRecording, Build.VERSION.SDK_INT)) {
+            BootRestart.NONE -> Unit
+            BootRestart.RESTART -> RecordingService.start(context)
+            BootRestart.OFFER_RESUME -> {
+                notifyRecordingInterruptedByReboot(context)
+                // The notification now stands for this session. Left set, every later reboot would
+                // report this one again; resuming sets it anew through the app's own start.
+                runBlocking {
+                    runCatching { appPreferences.setWasRecordingBeforeShutdown(false) }
+                        .exceptionOrNull()
+                        ?.let { Log.e(TAG, "Failed to clear the crash-recovery flag", it) }
+                }
+            }
         }
     }
 
