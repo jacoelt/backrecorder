@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -92,6 +93,38 @@ class MainViewModelSelectionBoundsTest {
         assertEquals(secondStart to secondStart + 5 * minute, viewModel.selection())
         viewModel.updateSelectionStart(secondStart + 2 * minute)
         assertEquals(secondStart + 2 * minute, viewModel.uiState.value.selectionStartTime)
+    }
+
+    @Test
+    fun `a stopped selection past a discarded orphan at the tail falls back to the default and its end handle drags`() = runTest {
+        segments.value = secondSession + segment("orphan", secondEnd, 0L, isComplete = false)
+        val viewModel = openScreen()
+        assertTrue(viewModel.uiState.value.selectionStartTime > secondEnd)
+
+        segments.value = secondSession
+        advanceUntilIdle()
+
+        assertEquals(secondEnd - 5 * minute to secondEnd, viewModel.selection())
+        viewModel.updateSelectionEnd(secondEnd - 2 * minute)
+        assertEquals(secondEnd - 2 * minute, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
+    fun `a selection following the live edge keeps following when the oldest audio is pruned`() = runTest {
+        segments.value = segments.value +
+            segment("live", System.currentTimeMillis() - 3 * minute, 0L, isComplete = false)
+        isRunning.value = true
+        val viewModel = openScreen()
+        viewModel.selectLastDuration(15 * minute)
+        assertTrue(viewModel.uiState.value.selectionStartTime < secondStart)
+
+        segments.value = segments.value.drop(2)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(secondStart, state.selectionStartTime)
+        assertTrue(state.selectionEndTime >= state.bufferEndTime)
+        assertTrue(state.selectionFollowsLive)
     }
 
     @Test

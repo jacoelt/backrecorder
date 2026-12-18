@@ -361,10 +361,13 @@ class MainViewModel @Inject constructor(
                     selectionFollowsLiveEdge -> windowStart(unfittedEnd, timeline, previous)
                     else -> previous.selectionStartTime
                 }
-                val (selectionStart, selectionEnd) = if (segments.isEmpty()) {
+                // Not while the picker is open: the save reads the selection back, and a prune in
+                // that window must fail it rather than save audio the user never picked.
+                val (selectionStart, selectionEnd) = if (segments.isEmpty() || pendingSaveClaim != null) {
                     unfittedStart to unfittedEnd
                 } else {
-                    fitSelectionToBuffer(unfittedStart, unfittedEnd, bufferStart, bufferEnd, timeline)
+                    val endIsLive = isRecording || edgeIsLive
+                    fitSelectionToBuffer(unfittedStart, unfittedEnd, bufferStart, bufferEnd, timeline, endIsLive)
                 }
 
                 _uiState.value = previous.copy(
@@ -387,22 +390,27 @@ class MainViewModel @Inject constructor(
      * A segment discarded or pruned moves the buffer's start forward under a selection the
      * emission otherwise keeps as it was (#243). A selection ending before the new start
      * inverted the start handle's clamp range, which crashed the drag; one only starting
-     * before it drew its handle off the waveform.
+     * before it drew its handle off the waveform. The tidy discarding an orphan whose end was
+     * drawn as "now" (#195) does the same to a stopped buffer's end, mirrored. A live end is left
+     * alone: presets put it on the wall clock, past `bufferEnd`.
+     *
+     * A selection whose audio is wholly gone falls back to the default, and resets
+     * [requestedSelectionLength] with it as the first emission's default does.
      */
     private fun fitSelectionToBuffer(
         start: Long,
         end: Long,
         bufferStart: Long,
         bufferEnd: Long,
-        timeline: RecordedTimeline
+        timeline: RecordedTimeline,
+        endIsLive: Boolean
     ): Pair<Long, Long> = when {
         end == 0L -> start to end
-        end <= bufferStart -> {
+        end <= bufferStart || (!endIsLive && start >= bufferEnd) -> {
             requestedSelectionLength = DEFAULT_SELECTION_MS
             timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS) to bufferEnd
         }
-        start < bufferStart -> bufferStart to end
-        else -> start to end
+        else -> maxOf(start, bufferStart) to if (endIsLive) end else minOf(end, bufferEnd)
     }
 
     private fun expiringAudioOf(segments: List<SegmentEntity>, isRecording: Boolean, now: Long): ExpiringAudio? =
