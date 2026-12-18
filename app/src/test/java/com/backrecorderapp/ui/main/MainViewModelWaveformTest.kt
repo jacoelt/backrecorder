@@ -9,6 +9,8 @@ import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
 import com.backrecorderapp.domain.SaveCoordinator
+import com.backrecorderapp.domain.SaveRecordingUseCase
+import com.backrecorderapp.domain.SaveResult
 import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.service.LiveWaveform
@@ -55,6 +57,8 @@ class MainViewModelWaveformTest {
     private val segmentManager = mockk<SegmentManager>(relaxed = true)
     private val subscriptionGate = mockk<SubscriptionGate>(relaxed = true)
     private val gatedRanges = mutableListOf<Pair<Long, Long>>()
+    private val saveRecordingUseCase = mockk<SaveRecordingUseCase>()
+    private val savedRanges = mutableListOf<Pair<Long, Long>>()
 
     @Before
     fun setup() {
@@ -67,6 +71,10 @@ class MainViewModelWaveformTest {
         coEvery { subscriptionGate.checkSaveAccess(any(), any()) } answers {
             gatedRanges += firstArg<Long>() to secondArg<Long>()
             GateResult.Allowed
+        }
+        coEvery { saveRecordingUseCase.execute(any(), any(), any()) } answers {
+            savedRanges += firstArg<Long>() to secondArg<Long>()
+            SaveResult.Success
         }
         waveformRepository = mockk()
         every { waveformRepository.loadAmplitudes(any()) } answers {
@@ -453,6 +461,25 @@ class MainViewModelWaveformTest {
     }
 
     @Test
+    fun `the picker's answer saves the window at that moment, not the stored start (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        val presetEnd = viewModel.uiState.value.selectionEndTime
+        viewModel.requestSave()
+        advanceUntilIdle()
+
+        waitForClockPast(presetEnd + 20L)
+        viewModel.saveRecording(mockk(relaxed = true))
+        advanceUntilIdle()
+
+        val (start, end) = savedRanges.single()
+        assertTrue(end > presetEnd)
+        assertEquals(FIFTEEN_MINUTES, end - start)
+    }
+
+    @Test
     fun `saving a selection that does not follow asks for the range on screen (issue 197)`() = runTest {
         val viewModel = openScreen()
         liveWaveform.publish("open", listOf(0.5f))
@@ -515,7 +542,7 @@ class MainViewModelWaveformTest {
             waveformRepository,
             SaveCoordinator(
                 context,
-                mockk(relaxed = true),
+                saveRecordingUseCase,
                 mockk(relaxed = true),
                 NoOpCrashReporter,
                 analytics,
