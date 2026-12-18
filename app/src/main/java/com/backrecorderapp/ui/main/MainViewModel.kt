@@ -72,6 +72,7 @@ data class MainUiState(
     val bufferEndTime: Long = 0L,
     val selectionStartTime: Long = 0L,
     val selectionEndTime: Long = 0L,
+    val selectionFollowsLive: Boolean = false,
     val saveInProgress: Boolean = false,
     val launchSavePicker: Boolean = false,
     val showUpgradeDialog: Boolean = false,
@@ -96,6 +97,7 @@ data class MainUiState(
             bufferEndTime == other.bufferEndTime &&
             selectionStartTime == other.selectionStartTime &&
             selectionEndTime == other.selectionEndTime &&
+            selectionFollowsLive == other.selectionFollowsLive &&
             saveInProgress == other.saveInProgress &&
             launchSavePicker == other.launchSavePicker &&
             showUpgradeDialog == other.showUpgradeDialog &&
@@ -119,6 +121,7 @@ data class MainUiState(
         result = 31 * result + bufferEndTime.hashCode()
         result = 31 * result + selectionStartTime.hashCode()
         result = 31 * result + selectionEndTime.hashCode()
+        result = 31 * result + selectionFollowsLive.hashCode()
         result = 31 * result + saveInProgress.hashCode()
         result = 31 * result + launchSavePicker.hashCode()
         result = 31 * result + showUpgradeDialog.hashCode()
@@ -292,25 +295,35 @@ class MainViewModel @Inject constructor(
                     (edgeWasLive && (isRecording || liveSegmentOpen))
                 edgeWasLive = edgeIsLive
 
+                val selectionEnd = when {
+                    previous.selectionEndTime == 0L -> bufferEnd
+                    // Snapped, not maxOf: the finalized end is stamped on another thread and
+                    // can land a few ms before the last clock-based edge.
+                    selectionFollowsLiveEdge && !edgeIsLive -> bufferEnd
+                    selectionFollowsLiveEdge -> maxOf(previous.selectionEndTime, bufferEnd)
+                    else -> previous.selectionEndTime
+                }
+                // A following selection slides as a window (#197): the free gate checks the start
+                // against now, so an end that grew alone turned a free "15 min" into an upgrade
+                // prompt about a minute later.
+                val selectionStart = when {
+                    previous.selectionStartTime == 0L ->
+                        (bufferEnd - 5 * 60 * 1000).coerceAtLeast(bufferStart)
+                    selectionFollowsLiveEdge ->
+                        (previous.selectionStartTime + selectionEnd - previous.selectionEndTime)
+                            .coerceAtLeast(bufferStart)
+                    else -> previous.selectionStartTime
+                }
+
                 _uiState.value = previous.copy(
                     isRecording = isRecording,
                     segments = segments,
                     waveformData = waveformData,
                     bufferStartTime = bufferStart,
                     bufferEndTime = bufferEnd,
-                    selectionStartTime = if (previous.selectionStartTime == 0L) {
-                        (bufferEnd - 5 * 60 * 1000).coerceAtLeast(bufferStart)
-                    } else {
-                        previous.selectionStartTime
-                    },
-                    selectionEndTime = when {
-                        previous.selectionEndTime == 0L -> bufferEnd
-                        // Snapped, not maxOf: the finalized end is stamped on another thread and
-                        // can land a few ms before the last clock-based edge.
-                        selectionFollowsLiveEdge && !edgeIsLive -> bufferEnd
-                        selectionFollowsLiveEdge -> maxOf(previous.selectionEndTime, bufferEnd)
-                        else -> previous.selectionEndTime
-                    }
+                    selectionStartTime = selectionStart,
+                    selectionEndTime = selectionEnd,
+                    selectionFollowsLive = isRecording && edgeIsLive && selectionEnd >= bufferEnd
                 )
             }
         }
@@ -424,7 +437,10 @@ class MainViewModel @Inject constructor(
         // minute even when bufferEndTime is not on a minute boundary (issue #7).
         val snapped = ((raw + MINUTE_MS - 1) / MINUTE_MS) * MINUTE_MS
         val clamped = snapped.coerceIn(state.selectionStartTime + MINUTE_MS, state.bufferEndTime)
-        _uiState.value = state.copy(selectionEndTime = clamped)
+        _uiState.value = state.copy(
+            selectionEndTime = clamped,
+            selectionFollowsLive = followsLiveEdge(state, clamped)
+        )
     }
 
     fun selectLastDuration(durationMs: Long) {
@@ -439,7 +455,8 @@ class MainViewModel @Inject constructor(
 
         _uiState.value = state.copy(
             selectionStartTime = start,
-            selectionEndTime = end
+            selectionEndTime = end,
+            selectionFollowsLive = followsLiveEdge(state, end)
         )
     }
 
@@ -449,9 +466,13 @@ class MainViewModel @Inject constructor(
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
         _uiState.value = state.copy(
             selectionStartTime = state.bufferStartTime,
-            selectionEndTime = end
+            selectionEndTime = end,
+            selectionFollowsLive = followsLiveEdge(state, end)
         )
     }
+
+    private fun followsLiveEdge(state: MainUiState, selectionEnd: Long): Boolean =
+        state.isRecording && edgeWasLive && selectionEnd >= state.bufferEndTime
 
     fun toggleRecording() {
         viewModelScope.launch {

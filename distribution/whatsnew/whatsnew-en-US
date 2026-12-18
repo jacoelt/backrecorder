@@ -1,2 +1,3 @@
 - The selection length no longer jumps to several days after the app was closed or interrupted mid-recording, and saving no longer stalls because of an unfinished minute left behind.
 - The selection handles can now be grabbed by their tabs at the very edges of the waveform.
+- A selection ending at the live edge now keeps its length while recording, so a free "15 min" save no longer asks you to upgrade.

@@ -9,6 +9,7 @@ import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
 import com.backrecorderapp.domain.SaveCoordinator
+import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
 import io.mockk.every
@@ -32,6 +33,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -272,6 +274,133 @@ class MainViewModelWaveformTest {
         assertArrayEquals(completedAmplitudes, viewModel.uiState.value.waveformData, 0f)
     }
 
+    @Test
+    fun `a following selection slides as a window and keeps its length (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        val presetEnd = viewModel.uiState.value.selectionEndTime
+
+        moveLiveEdgeTo(presetEnd + 60_000L)
+        advanceUntilIdle()
+        moveLiveEdgeTo(presetEnd + 150_000L)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(presetEnd + 150_000L, state.selectionEndTime)
+        assertEquals(FIFTEEN_MINUTES, state.selectionEndTime - state.selectionStartTime)
+        assertTrue(state.selectionFollowsLive)
+    }
+
+    @Test
+    fun `a free 15-minute preset left following for minutes is still inside the free window (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        val presetEnd = viewModel.uiState.value.selectionEndTime
+
+        moveLiveEdgeTo(presetEnd + 150_000L)
+        advanceUntilIdle()
+
+        // The gate measures the start against the wall clock at save time, which is the live edge;
+        // the test cannot move the clock, so it holds the start to the gate's rule at that edge.
+        val state = viewModel.uiState.value
+        val freeWindowStart = state.bufferEndTime - SubscriptionGate.FREE_SAVE_LIMIT_MS - 60_000L
+        assertTrue(state.selectionStartTime >= freeWindowStart)
+    }
+
+    @Test
+    fun `stopping snaps a following selection to the real end without changing its length (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+
+        waitForClockPast(viewModel.uiState.value.selectionEndTime)
+        isRunning.value = false
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.selectionFollowsLive)
+        val finalizedEnd = viewModel.uiState.value.selectionEndTime - 5L
+        segments.value = listOf(
+            completed,
+            open.copy(endTime = finalizedEnd, durationMs = finalizedEnd - open.startTime, isComplete = true)
+        )
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(finalizedEnd, state.selectionEndTime)
+        assertEquals(FIFTEEN_MINUTES, state.selectionEndTime - state.selectionStartTime)
+        assertFalse(state.selectionFollowsLive)
+    }
+
+    @Test
+    fun `dragging the end off the live edge stops the follow and its label (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        assertTrue(viewModel.uiState.value.selectionFollowsLive)
+
+        viewModel.updateSelectionEnd(0.5f)
+        val dragged = viewModel.uiState.value
+        assertFalse(dragged.selectionFollowsLive)
+
+        moveLiveEdgeTo(dragged.bufferEndTime + 60_000L)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(dragged.selectionStartTime, state.selectionStartTime)
+        assertEquals(dragged.selectionEndTime, state.selectionEndTime)
+        assertFalse(state.selectionFollowsLive)
+    }
+
+    @Test
+    fun `dragging the start while following keeps the follow at the new length (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        val before = viewModel.uiState.value
+        val range = (before.bufferEndTime - before.bufferStartTime).toFloat()
+        viewModel.updateSelectionStart((before.selectionEndTime - 8 * 60_000L - before.bufferStartTime) / range)
+        val dragged = viewModel.uiState.value
+        val draggedLength = dragged.selectionEndTime - dragged.selectionStartTime
+        assertTrue(draggedLength < FIFTEEN_MINUTES)
+        assertTrue(dragged.selectionFollowsLive)
+
+        moveLiveEdgeTo(dragged.selectionEndTime + 90_000L)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(dragged.selectionEndTime + 90_000L, state.selectionEndTime)
+        assertEquals(draggedLength, state.selectionEndTime - state.selectionStartTime)
+        assertTrue(state.selectionFollowsLive)
+    }
+
+    @Test
+    fun `a selection made while stopped is not shown as following (issue 197)`() = runTest {
+        isRunning.value = false
+        segments.value = listOf(completed)
+        val viewModel = openScreen()
+        advanceUntilIdle()
+        viewModel.selectLastDuration(30_000L)
+
+        assertFalse(viewModel.uiState.value.selectionFollowsLive)
+    }
+
+    /**
+     * A rotation's in-between emission (every row complete, still recording) is the one edge a
+     * test can place anywhere, including ahead of the wall clock.
+     */
+    private fun moveLiveEdgeTo(edge: Long) {
+        segments.value = listOf(
+            completed,
+            open.copy(endTime = edge, durationMs = edge - open.startTime, isComplete = true)
+        )
+    }
+
     /** What `MainScreen` does while STARTED. */
     private fun TestScope.openScreen(): MainViewModel =
         buildViewModel().also { viewModel ->
@@ -316,6 +445,10 @@ class MainViewModelWaveformTest {
             NoOpCrashReporter,
             liveWaveform
         )
+    }
+
+    private companion object {
+        const val FIFTEEN_MINUTES = 15 * 60_000L
     }
 
     private fun segment(id: String, startTime: Long, endTime: Long, isComplete: Boolean) =
