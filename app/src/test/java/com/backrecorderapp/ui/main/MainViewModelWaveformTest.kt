@@ -380,6 +380,32 @@ class MainViewModelWaveformTest {
     }
 
     @Test
+    fun `a preset longer than the buffer grows to its length before it slides (issue 197)`() = runTest {
+        val sessionStart = System.currentTimeMillis() - 3 * 60_000L
+        val young = segment("young", startTime = sessionStart, endTime = 0L, isComplete = false)
+        segments.value = listOf(young)
+        val viewModel = openScreen()
+        liveWaveform.publish("young", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        val presetEnd = viewModel.uiState.value.selectionEndTime
+        assertEquals(sessionStart, viewModel.uiState.value.selectionStartTime)
+
+        val closedAt = { edge: Long -> young.copy(endTime = edge, durationMs = edge - sessionStart, isComplete = true) }
+        segments.value = listOf(closedAt(presetEnd + 6 * 60_000L))
+        advanceUntilIdle()
+        assertEquals(sessionStart, viewModel.uiState.value.selectionStartTime)
+        assertTrue(viewModel.uiState.value.selectionFollowsLive)
+
+        val edge = sessionStart + FIFTEEN_MINUTES + 4 * 60_000L
+        segments.value = listOf(closedAt(edge))
+        advanceUntilIdle()
+        val state = viewModel.uiState.value
+        assertEquals(edge, state.selectionEndTime)
+        assertEquals(edge - FIFTEEN_MINUTES, state.selectionStartTime)
+    }
+
+    @Test
     fun `a selection made while stopped is not shown as following (issue 197)`() = runTest {
         isRunning.value = false
         segments.value = listOf(completed)

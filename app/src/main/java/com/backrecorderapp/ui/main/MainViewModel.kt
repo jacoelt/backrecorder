@@ -44,6 +44,7 @@ import java.io.File
 import javax.inject.Inject
 
 private const val MINUTE_MS = 60_000L
+private const val DEFAULT_SELECTION_MS = 5 * MINUTE_MS
 private const val TAG = "MainViewModel"
 
 private data class WaveformFrame(
@@ -211,6 +212,14 @@ class MainViewModel @Inject constructor(
     /** Whether the last emitted buffer edge was the live recording's; main-thread only. */
     private var edgeWasLive = false
 
+    /**
+     * The length the user asked for, which a following selection grows to before it slides
+     * (#197): a "15 min" tapped three minutes into a session is clamped to the buffer's start,
+     * and sliding at that clamped length would save only those three minutes forever. Set with
+     * every selection change; main-thread only.
+     */
+    private var requestedSelectionLength = 0L
+
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -307,11 +316,11 @@ class MainViewModel @Inject constructor(
                 // against now, so an end that grew alone turned a free "15 min" into an upgrade
                 // prompt about a minute later.
                 val selectionStart = when {
-                    previous.selectionStartTime == 0L ->
-                        (bufferEnd - 5 * 60 * 1000).coerceAtLeast(bufferStart)
-                    selectionFollowsLiveEdge ->
-                        (previous.selectionStartTime + selectionEnd - previous.selectionEndTime)
-                            .coerceAtLeast(bufferStart)
+                    previous.selectionStartTime == 0L -> {
+                        requestedSelectionLength = DEFAULT_SELECTION_MS
+                        (bufferEnd - DEFAULT_SELECTION_MS).coerceAtLeast(bufferStart)
+                    }
+                    selectionFollowsLiveEdge -> windowStart(selectionEnd, bufferStart, previous)
                     else -> previous.selectionStartTime
                 }
 
@@ -424,6 +433,7 @@ class MainViewModel @Inject constructor(
         // preserving any audio the user dragged near.
         val snapped = (raw / MINUTE_MS) * MINUTE_MS
         val clamped = snapped.coerceIn(state.bufferStartTime, state.selectionEndTime - MINUTE_MS)
+        requestedSelectionLength = state.selectionEndTime - clamped
         _uiState.value = state.copy(selectionStartTime = clamped)
     }
 
@@ -437,6 +447,7 @@ class MainViewModel @Inject constructor(
         // minute even when bufferEndTime is not on a minute boundary (issue #7).
         val snapped = ((raw + MINUTE_MS - 1) / MINUTE_MS) * MINUTE_MS
         val clamped = snapped.coerceIn(state.selectionStartTime + MINUTE_MS, state.bufferEndTime)
+        requestedSelectionLength = clamped - state.selectionStartTime
         _uiState.value = state.copy(
             selectionEndTime = clamped,
             selectionFollowsLive = followsLiveEdge(state, clamped)
@@ -452,6 +463,7 @@ class MainViewModel @Inject constructor(
         // it by up to one amplitude sample (WaveformRepository.SAMPLE_INTERVAL_MS).
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
         val start = (end - durationMs).coerceAtLeast(state.bufferStartTime)
+        requestedSelectionLength = durationMs
 
         _uiState.value = state.copy(
             selectionStartTime = start,
@@ -464,11 +476,22 @@ class MainViewModel @Inject constructor(
         val state = _uiState.value
         if (state.bufferEndTime <= state.bufferStartTime) return
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
+        requestedSelectionLength = end - state.bufferStartTime
         _uiState.value = state.copy(
             selectionStartTime = state.bufferStartTime,
             selectionEndTime = end,
             selectionFollowsLive = followsLiveEdge(state, end)
         )
+    }
+
+    /**
+     * Where a following selection starts once its end is [selectionEnd]: pinned to the buffer's
+     * start while shorter than [requestedSelectionLength], sliding at that length after.
+     */
+    private fun windowStart(selectionEnd: Long, bufferStart: Long, previous: MainUiState): Long {
+        val length = requestedSelectionLength.takeIf { it > 0 }
+            ?: (previous.selectionEndTime - previous.selectionStartTime)
+        return (selectionEnd - length).coerceAtLeast(bufferStart)
     }
 
     private fun followsLiveEdge(state: MainUiState, selectionEnd: Long): Boolean =
@@ -640,7 +663,7 @@ class MainViewModel @Inject constructor(
     /**
      * When recording is active and the selection end is at the buffer edge, the end snaps to the
      * wall clock so the in-progress segment is included: bufferEndTime trails the clock by up to
-     * one live waveform tick. The start moves by the same amount (#197) — with the picker open the
+     * one live waveform tick. The start follows it as the window does (#197) — with the picker open the
      * screen is stopped and the window slides only at rotations, so the stored start can be a
      * minute stale, past the free gate's grace.
      */
@@ -649,9 +672,7 @@ class MainViewModel @Inject constructor(
             return state.selectionStartTime to state.selectionEndTime
         }
         val now = System.currentTimeMillis()
-        val start = (state.selectionStartTime + now - state.selectionEndTime)
-            .coerceAtLeast(state.bufferStartTime)
-        return start to now
+        return windowStart(now, state.bufferStartTime, state) to now
     }
 
     override fun onCleared() {
