@@ -85,5 +85,6 @@ class RecordedTimelineTest {
         assertEquals(10 * minute, timeline.recordedBetween(gapStart - 5 * minute, gapEnd + 5 * minute))
         assertTrue(timeline.gapsWithin(gapStart - minute, gapEnd + minute).isNotEmpty())
         assertTrue(timeline.gapsWithin(gapEnd, timeline.end).isEmpty())
+        assertTrue(timeline.gapsWithin(gapStart, timeline.end).isEmpty())
     }
 }

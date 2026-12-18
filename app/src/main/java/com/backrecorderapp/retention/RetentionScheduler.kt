@@ -41,10 +41,17 @@ class RetentionScheduler @Inject constructor(
         work.scheduleAt(now + RetentionPlan.RECORDING_CHECK_INTERVAL_MS)
     }
 
+    /**
+     * Schedules the next run at the moment it is due. Only a run's own reschedule is held to
+     * [MIN_RUN_INTERVAL_MS]: the app's start runs this too, and when a due run is what started the
+     * process, flooring here would replace that run with one an hour away — on every cold start.
+     */
     suspend fun reschedule(
         now: Long = System.currentTimeMillis(),
         isRecording: () -> Boolean = { RecordingService.isRunning.value }
-    ) {
+    ) = reschedule(now, isRecording, earliest = now)
+
+    private suspend fun reschedule(now: Long, isRecording: () -> Boolean, earliest: Long) {
         if (isRecording()) {
             onRecordingStarted(now)
             return
@@ -54,7 +61,7 @@ class RetentionScheduler @Inject constructor(
             appPreferences.recordingStopReason.first(),
             appPreferences.expiryWarningPosted.first()
         )
-        if (next == null) work.cancel() else work.scheduleAt(maxOf(next, now + MIN_RUN_INTERVAL_MS))
+        if (next == null) work.cancel() else work.scheduleAt(maxOf(next, earliest))
     }
 
     /**
@@ -92,6 +99,6 @@ class RetentionScheduler @Inject constructor(
             )
             appPreferences.setExpiryWarningPosted()
         }
-        reschedule(now, isRecording)
+        reschedule(now, isRecording, earliest = now + MIN_RUN_INTERVAL_MS)
     }
 }

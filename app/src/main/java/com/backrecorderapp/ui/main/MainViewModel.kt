@@ -498,7 +498,8 @@ class MainViewModel @Inject constructor(
             val hole = previousEnd?.let { segment.startTime - it }
                 ?.takeIf { it in 1..RecordedTimeline.GAP_THRESHOLD_MS } ?: 0L
             previousEnd = maxOf(previousEnd ?: end, end)
-            FloatArray((hole / SAMPLE_INTERVAL_MS).toInt()) + resample(amplitudes, samples.toInt())
+            val resampled = resample(amplitudes, samples.toInt())
+            if (hole == 0L) resampled else FloatArray((hole / SAMPLE_INTERVAL_MS).toInt()) + resampled
         }
         val result = FloatArray(parts.sumOf { it.size })
         var offset = 0

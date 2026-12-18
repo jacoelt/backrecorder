@@ -67,7 +67,8 @@ class RecordedTimeline private constructor(val spans: List<RecordedSpan>) {
         get() = spans.zipWithNext { before, after -> RecordingGap(before.end, after.start) }
 
     fun gapsWithin(start: Long, end: Long): List<RecordingGap> =
-        gaps.filter { it.start >= start && it.end <= end }
+        // Strict: a selection resting on a pause's edge holds no audio on its far side.
+        gaps.filter { it.start > start && it.end < end }
 
     /** Recorded audio between two moments, the gaps between them not counted. */
     fun recordedBetween(start: Long, end: Long): Long =

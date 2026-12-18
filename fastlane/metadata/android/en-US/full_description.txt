@@ -21,7 +21,7 @@ PREMIUM
 
 PRIVACY
 • Recordings stay on your device unless you turn on Google Drive backup, and they go only to your own Drive account.
-• Recordings older than 3 days are deleted automatically, even if recording is stopped.
+• Unsaved audio older than 3 days is deleted automatically, even if recording is stopped.
 • Crash reports and usage statistics are off unless you opt in.
 
 PLEASE RECORD RESPONSIBLY

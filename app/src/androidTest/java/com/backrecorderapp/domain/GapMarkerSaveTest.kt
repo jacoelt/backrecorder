@@ -70,6 +70,26 @@ class GapMarkerSaveTest {
         assertEquals(expectedUs.toDouble(), durationUs(saved).toDouble(), TOLERANCE_US.toDouble())
     }
 
+    /**
+     * Where the start handle lands when it is pushed back out of a pause: exactly on the earlier
+     * session's end. That session's last segment matches the range query and would be trimmed to
+     * nothing, which the muxer refuses.
+     */
+    @Test
+    fun aSaveStartingExactlyOnASessionsEndHoldsOnlyTheAudioAfterIt() = runBlocking {
+        val start = System.currentTimeMillis() - 2 * HOUR_MS
+        val first = recordSegment(start)
+        val second = recordSegment(start + HOUR_MS)
+
+        val saved = save(first.endTime, second.endTime)
+
+        assertEquals(
+            durationUs(File(second.filePath)).toDouble(),
+            durationUs(saved).toDouble(),
+            TOLERANCE_US.toDouble()
+        )
+    }
+
     private suspend fun save(start: Long, end: Long): File {
         val output = File(appContext.cacheDir, "gap_marker_save_${UUID.randomUUID()}.m4a").also { outputs += it }
         val result = saveRecordingUseCase.execute(start, end, Uri.fromFile(output))

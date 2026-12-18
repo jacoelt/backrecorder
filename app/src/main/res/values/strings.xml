@@ -108,7 +108,7 @@
 
     <!-- Subscription -->
     <string name="upgrade_save_title">Upgrade to Save Older Recordings</string>
-    <string name="upgrade_save_message">Free users can only save recordings from the last 15 minutes. Upgrade to Premium to access the full 24-hour buffer.</string>
+    <string name="upgrade_save_message">Free users can only save recordings from the last 15 minutes. Upgrade to Premium to access the last 24 hours of recorded audio.</string>
     <string name="upgrade_cloud_title">Upgrade to Enable Cloud Storage</string>
     <string name="upgrade_cloud_message">Cloud storage is a premium feature. Upgrade to automatically back up your recordings to Google Drive for safekeeping.</string>
     <string name="upgrade_button">Upgrade to Premium</string>

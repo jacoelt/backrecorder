@@ -154,9 +154,21 @@ class RetentionSchedulerTest {
         stopReason.value = RecordingStopReason.USER
         segments = listOf(segment("expiring", now - 72 * hour + minute))
 
-        scheduler.reschedule(now) { false }
+        scheduler.runDue(now) { false }
 
         assertEquals(now + hour, work.scheduledAt)
+    }
+
+    @Test
+    fun `the app's own reschedule never pushes a due run back`() = runTest {
+        stopReason.value = RecordingStopReason.USER
+        val overdue = segment("overdue", now - 73 * hour)
+        segments = listOf(overdue)
+
+        scheduler.reschedule(now) { false }
+
+        // Due already: right away, not an hour from now.
+        assertEquals(now, work.scheduledAt)
     }
 
     @Test
