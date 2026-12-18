@@ -29,6 +29,22 @@ enum class Milestone(internal val key: Preferences.Key<Boolean>) {
     DRIVE_CONNECTED(booleanPreferencesKey("milestone_drive_connected"))
 }
 
+/**
+ * How the last recording ended (#239). Distinct from `wasRecordingBeforeShutdown`, which a failed
+ * start clears so crash recovery does not repeat it: that flag says whether to restart, this one
+ * says whether the user chose to stop.
+ */
+enum class RecordingStopReason {
+    /** The user stopped it, from the app or the notification. */
+    USER,
+
+    /**
+     * Anything else. Written when recording starts, so a kill that never reaches a stop path
+     * leaves it here too.
+     */
+    UNEXPECTED
+}
+
 @Singleton
 class AppPreferences @Inject constructor(
     @ApplicationContext private val context: Context
@@ -45,6 +61,8 @@ class AppPreferences @Inject constructor(
         private val KEY_DIAGNOSTICS_CONSENT = booleanPreferencesKey("diagnostics_consent")
         private val KEY_MARKETING_CONSENT = booleanPreferencesKey("marketing_consent")
         private val KEY_KEEP_ALIVE_TIP = stringPreferencesKey("keep_alive_tip")
+        private val KEY_RECORDING_STOP_REASON = stringPreferencesKey("recording_stop_reason")
+        private val KEY_EXPIRY_WARNING_POSTED = booleanPreferencesKey("expiry_warning_posted")
         private const val KEEP_ALIVE_TIP_DUE = "due"
         private const val KEEP_ALIVE_TIP_DONE = "done"
     }
@@ -160,6 +178,34 @@ class AppPreferences @Inject constructor(
 
     suspend fun setWasRecordingBeforeShutdown(wasRecording: Boolean) {
         context.dataStore.edit { it[KEY_WAS_RECORDING_BEFORE_SHUTDOWN] = wasRecording }
+    }
+
+    /** Null before the first recording of this install. */
+    val recordingStopReason: Flow<RecordingStopReason?> = context.dataStore.data
+        .map { prefs ->
+            prefs[KEY_RECORDING_STOP_REASON]?.let { stored ->
+                RecordingStopReason.entries.firstOrNull { it.name == stored }
+            }
+        }
+
+    /** Whether the one expiry warning for the last unexpected stop has gone out. */
+    val expiryWarningPosted: Flow<Boolean> = context.dataStore.data
+        .map { it[KEY_EXPIRY_WARNING_POSTED] ?: false }
+
+    /** One edit: a new session is unexpected until a stop says otherwise, and not yet warned about. */
+    suspend fun markRecordingStarted() {
+        context.dataStore.edit {
+            it[KEY_RECORDING_STOP_REASON] = RecordingStopReason.UNEXPECTED.name
+            it[KEY_EXPIRY_WARNING_POSTED] = false
+        }
+    }
+
+    suspend fun setRecordingStopReason(reason: RecordingStopReason) {
+        context.dataStore.edit { it[KEY_RECORDING_STOP_REASON] = reason.name }
+    }
+
+    suspend fun setExpiryWarningPosted() {
+        context.dataStore.edit { it[KEY_EXPIRY_WARNING_POSTED] = true }
     }
 
     suspend fun setDriveDisconnected(disconnected: Boolean) {

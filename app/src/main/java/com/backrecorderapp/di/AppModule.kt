@@ -12,6 +12,10 @@ import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.domain.RecordingFlusher
 import com.backrecorderapp.notification.SaveFailureNotifier
 import com.backrecorderapp.notification.SystemSaveFailureNotifier
+import com.backrecorderapp.retention.ExpiryWarningNotifier
+import com.backrecorderapp.retention.RetentionWork
+import com.backrecorderapp.retention.SystemExpiryWarningNotifier
+import com.backrecorderapp.retention.WorkManagerRetentionWork
 import com.backrecorderapp.service.RecordingService
 import dagger.Module
 import dagger.Provides
@@ -84,6 +88,16 @@ object AppModule {
     fun provideSaveFailureNotifier(
         notifier: SystemSaveFailureNotifier
     ): SaveFailureNotifier = notifier
+
+    @Provides
+    @Singleton
+    fun provideExpiryWarningNotifier(
+        notifier: SystemExpiryWarningNotifier
+    ): ExpiryWarningNotifier = notifier
+
+    @Provides
+    @Singleton
+    fun provideRetentionWork(work: WorkManagerRetentionWork): RetentionWork = work
 
     @Provides
     @Singleton

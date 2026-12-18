@@ -13,6 +13,7 @@ import com.backrecorderapp.domain.SaveRecordingUseCase
 import com.backrecorderapp.domain.SaveResult
 import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
+import com.backrecorderapp.retention.ExpiringAudioRequest
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
 import io.mockk.coEvery
@@ -48,6 +49,9 @@ class MainViewModelWaveformTest {
     private val completed = segment("done", startTime = 1_000L, endTime = 61_000L, isComplete = true)
     private val open = segment("open", startTime = 61_000L, endTime = 0L, isComplete = false)
     private val completedAmplitudes = floatArrayOf(0.1f, 0.2f)
+
+    /** The open minute has no file and, before a live tick, nothing to draw but its width (#239). */
+    private val completedThenSilentOpenMinute = floatArrayOf(0.1f, 0.2f, 0f)
 
     private val segments = MutableStateFlow(listOf(completed, open))
     private val isRunning = MutableStateFlow(true)
@@ -92,17 +96,17 @@ class MainViewModelWaveformTest {
     fun `the minute being recorded is drawn from the live amplitudes (issue 173)`() = runTest {
         val viewModel = openScreen()
         advanceUntilIdle()
-        assertArrayEquals(completedAmplitudes, viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(completedThenSilentOpenMinute, runs(viewModel.uiState.value.waveformData), 0f)
 
         liveWaveform.publish("open", listOf(0.5f))
         advanceUntilIdle()
-        assertArrayEquals(floatArrayOf(0.1f, 0.2f, 0.5f), viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(floatArrayOf(0.1f, 0.2f, 0.5f), runs(viewModel.uiState.value.waveformData), 0f)
 
         liveWaveform.publish("open", listOf(0.5f, 0.6f))
         advanceUntilIdle()
         assertArrayEquals(
             floatArrayOf(0.1f, 0.2f, 0.5f, 0.6f),
-            viewModel.uiState.value.waveformData,
+            runs(viewModel.uiState.value.waveformData),
             0f
         )
     }
@@ -113,7 +117,7 @@ class MainViewModelWaveformTest {
         liveWaveform.publish("done", listOf(0.1f, 0.2f))
         advanceUntilIdle()
 
-        assertArrayEquals(completedAmplitudes, viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(completedThenSilentOpenMinute, runs(viewModel.uiState.value.waveformData), 0f)
     }
 
     @Test
@@ -122,7 +126,7 @@ class MainViewModelWaveformTest {
         liveWaveform.publish("discarded", listOf(0.9f))
         advanceUntilIdle()
 
-        assertArrayEquals(completedAmplitudes, viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(completedThenSilentOpenMinute, runs(viewModel.uiState.value.waveformData), 0f)
     }
 
     @Test
@@ -145,7 +149,7 @@ class MainViewModelWaveformTest {
     fun `a selection ending before the edge stays where the user put it (issue 173)`() = runTest {
         val viewModel = openScreen()
         advanceUntilIdle()
-        viewModel.updateSelectionEnd(0.5f)
+        viewModel.updateSelectionEnd(viewModel.timeAtFraction(0.5))
         val chosenEnd = viewModel.uiState.value.selectionEndTime
         assertTrue(chosenEnd < viewModel.uiState.value.bufferEndTime)
 
@@ -258,21 +262,21 @@ class MainViewModelWaveformTest {
         val viewModel = openScreen()
         liveWaveform.publish("first", first.toList())
         advanceUntilIdle()
-        assertArrayEquals(first, viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(first, runs(viewModel.uiState.value.waveformData), 0f)
 
         // The service's order: file written, row finalized, next row inserted, next id published —
         // with Room's re-emission arriving only after the publish.
         firstFileWritten = true
         liveWaveform.publish("next", next.toList())
         advanceUntilIdle()
-        assertArrayEquals(first, viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(first, runs(viewModel.uiState.value.waveformData), 0f)
 
         segments.value = listOf(
             firstSegment.copy(endTime = 61_000L, durationMs = 60_000L, isComplete = true),
             nextSegment
         )
         advanceUntilIdle()
-        assertArrayEquals(floatArrayOf(0.3f, 0.4f, 0.5f, 0.7f), viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(floatArrayOf(0.3f, 0.4f, 0.5f, 0.7f), runs(viewModel.uiState.value.waveformData), 0f)
     }
 
     @Test
@@ -290,7 +294,7 @@ class MainViewModelWaveformTest {
         liveWaveform.publish("open", listOf(0.5f))
         advanceUntilIdle()
 
-        assertArrayEquals(completedAmplitudes, viewModel.uiState.value.waveformData, 0f)
+        assertArrayEquals(completedThenSilentOpenMinute, runs(viewModel.uiState.value.waveformData), 0f)
     }
 
     @Test
@@ -362,7 +366,7 @@ class MainViewModelWaveformTest {
         viewModel.selectLastDuration(FIFTEEN_MINUTES)
         assertTrue(viewModel.uiState.value.selectionFollowsLive)
 
-        viewModel.updateSelectionEnd(0.5f)
+        viewModel.updateSelectionEnd(viewModel.timeAtFraction(0.5))
         val dragged = viewModel.uiState.value
         assertFalse(dragged.selectionFollowsLive)
 
@@ -382,8 +386,7 @@ class MainViewModelWaveformTest {
         advanceUntilIdle()
         viewModel.selectLastDuration(FIFTEEN_MINUTES)
         val before = viewModel.uiState.value
-        val range = (before.bufferEndTime - before.bufferStartTime).toFloat()
-        viewModel.updateSelectionStart((before.selectionEndTime - 8 * 60_000L - before.bufferStartTime) / range)
+        viewModel.updateSelectionStart(before.selectionEndTime - 8 * 60_000L)
         val dragged = viewModel.uiState.value
         val draggedLength = dragged.selectionEndTime - dragged.selectionStartTime
         assertTrue(draggedLength < FIFTEEN_MINUTES)
@@ -441,7 +444,7 @@ class MainViewModelWaveformTest {
         assertEquals(edge, state.selectionEndTime)
         assertEquals(edge - 60_000L, state.selectionStartTime)
 
-        viewModel.updateSelectionEnd(1f)
+        viewModel.updateSelectionEnd(viewModel.timeAtFraction(1.0))
     }
 
     @Test
@@ -485,7 +488,7 @@ class MainViewModelWaveformTest {
         liveWaveform.publish("open", listOf(0.5f))
         advanceUntilIdle()
         viewModel.selectLastDuration(FIFTEEN_MINUTES)
-        viewModel.updateSelectionEnd(0.5f)
+        viewModel.updateSelectionEnd(viewModel.timeAtFraction(0.5))
         val state = viewModel.uiState.value
 
         viewModel.requestSave()
@@ -515,6 +518,19 @@ class MainViewModelWaveformTest {
             open.copy(endTime = edge, durationMs = edge - open.startTime, isComplete = true)
         )
     }
+
+    /** The moment a handle dragged [fraction] of the way across a buffer with no pause lands on. */
+    private fun MainViewModel.timeAtFraction(fraction: Double): Long {
+        val state = uiState.value
+        return state.bufferStartTime + (fraction * (state.bufferEndTime - state.bufferStartTime)).toLong()
+    }
+
+    /**
+     * Each segment is drawn as wide as the audio it holds (#239), so its amplitudes are stretched
+     * to that width; collapsing repeats recovers the values a test can name.
+     */
+    private fun runs(waveform: FloatArray): FloatArray =
+        waveform.filterIndexed { i, v -> i == 0 || waveform[i - 1] != v }.toFloatArray()
 
     /** What `MainScreen` does while STARTED. */
     private fun TestScope.openScreen(): MainViewModel =
@@ -556,7 +572,8 @@ class MainViewModelWaveformTest {
             subscriptionGate,
             analytics,
             NoOpCrashReporter,
-            liveWaveform
+            liveWaveform,
+            ExpiringAudioRequest()
         )
     }
 

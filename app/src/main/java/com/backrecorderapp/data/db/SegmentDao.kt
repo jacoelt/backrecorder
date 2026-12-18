@@ -29,8 +29,8 @@ interface SegmentDao {
     @Query("SELECT * FROM segments WHERE id = :id")
     suspend fun getById(id: String): SegmentEntity?
 
-    @Query("SELECT * FROM segments WHERE startTime < :cutoffTime AND isComplete = 1")
-    suspend fun getSegmentsOlderThan(cutoffTime: Long): List<SegmentEntity>
+    @Query("SELECT * FROM segments WHERE isComplete = 1 ORDER BY startTime ASC")
+    suspend fun getCompleteSegments(): List<SegmentEntity>
 
     @Query("SELECT * FROM segments WHERE isComplete = 0")
     suspend fun getIncompleteSegments(): List<SegmentEntity>

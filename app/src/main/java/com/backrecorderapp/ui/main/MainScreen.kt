@@ -71,6 +71,7 @@ import com.backrecorderapp.domain.BlockReason
 import com.backrecorderapp.ui.components.PlanChooserDialog
 import com.backrecorderapp.ui.components.UpgradeButton
 import com.backrecorderapp.ui.components.WaveformView
+import com.backrecorderapp.retention.ExpiringAudio
 import com.backrecorderapp.util.TimeUtils
 import com.backrecorderapp.util.findActivity
 import com.backrecorderapp.util.messageRes
@@ -154,6 +155,7 @@ fun MainScreen(
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch { viewModel.collectLiveWaveform() }
+            launch { viewModel.collectExpiryClock() }
             viewModel.collectSaveOutcomes()
         }
     }
@@ -344,6 +346,12 @@ fun MainScreen(
                 )
             }
 
+            // A card for the same reason: nothing should stand between the user and Start (#239).
+            state.expiringAudio?.let { expiring ->
+                Spacer(modifier = Modifier.height(16.dp))
+                ExpiringAudioCard(expiring, onSelect = { viewModel.selectExpiringAudio() })
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
 
             // Waveform
@@ -360,6 +368,15 @@ fun MainScreen(
                     onLast1Hour = { viewModel.selectLastDuration(60 * 60_000L) },
                     onWholeBuffer = { viewModel.selectWholeBuffer() }
                 )
+                if (state.timeline.gapsWithin(state.selectionStartTime, state.selectionEndTime).isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.selection_before_pause),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
 
                 WaveformView(
@@ -373,6 +390,7 @@ fun MainScreen(
                     modifier = Modifier.fillMaxWidth(),
                     touchOverhang = SCREEN_CONTENT_PADDING,
                     selectionFollowsLive = state.selectionFollowsLive,
+                    timeline = state.timeline,
                 )
                 // Clearance so the waveform (especially the end handle) can be
                 // scrolled above the Save FAB in the bottom-right corner.
@@ -476,6 +494,39 @@ private fun KeepAliveTipCard(onOpen: () -> Unit, onDismiss: () -> Unit) {
                 }
                 TextButton(onClick = onOpen) {
                     Text(stringResource(R.string.keep_alive_tip_open))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpiringAudioCard(expiring: ExpiringAudio, onSelect: () -> Unit) {
+    val remainingMs = expiring.firstDeletionAt - System.currentTimeMillis()
+    val hours = if (remainingMs < 60 * 60_000L) 0 else TimeUtils.hoursUntil(expiring.firstDeletionAt, System.currentTimeMillis())
+    val start = TimeUtils.formatDayAndTime(expiring.start)
+    val end = TimeUtils.formatTime(expiring.end)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = if (hours > 0) {
+                    stringResource(R.string.expiring_audio_banner, start, end, hours)
+                } else {
+                    stringResource(R.string.expiring_audio_banner_soon, start, end)
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onSelect) {
+                    Text(stringResource(R.string.expiring_audio_select))
                 }
             }
         }

@@ -26,7 +26,7 @@
 <article class="page" role="article" aria-labelledby="title">
     <header>
         <h1 id="title">Privacy Policy</h1>
-        <p class="muted">Last updated: <strong>October 11, 2025</strong></p>
+        <p class="muted">Last updated: <strong>December 18, 2026</strong></p>
     </header>
 
     <section>
@@ -101,8 +101,11 @@
         Saved files remain locally on the device until you manually delete them.
         Saved files uploaded to your cloud storage remain there until you delete them via your cloud provider.
         <br/>
-        Temporary files remain locally on the device until you manually delete them or the app deletes them according to its retention settings.
-        Temporary files uploaded to your cloud storage remain there until you delete them via your cloud provider or the app deletes them according to its retention settings.
+        Temporary files (the rolling buffer of recent audio) are kept for at most 3 days, on the device and in the
+        BackRecorder/staging folder of your cloud storage, and at most the most recent 24 hours of recorded audio is kept.
+        Older temporary audio is deleted automatically, even while recording is stopped.
+        Saved recordings are your own files and are not affected by this.
+        Recovery folders the app creates in your cloud storage after a long interruption remain there until you delete them via your cloud provider.
     </p>
 
     <h2>9. Children</h2>

@@ -2,6 +2,7 @@ package com.backrecorderapp.domain
 
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.preferences.ComplimentaryAccessStore
+import com.backrecorderapp.data.segment.SegmentManager
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -26,6 +27,12 @@ fun testSubscriptionGate(
     return SubscriptionGate(
         billingRepository,
         store,
+        continuouslyRecordingSegmentManager(),
         CoroutineScope(UnconfinedTestDispatcher())
     )
+}
+
+/** Recording with no pause: every moment since the start holds audio, as the gate sees it. */
+fun continuouslyRecordingSegmentManager(): SegmentManager = mockk<SegmentManager>().also {
+    coEvery { it.recordedMsSince(any(), any()) } answers { secondArg<Long>() - firstArg<Long>() }
 }

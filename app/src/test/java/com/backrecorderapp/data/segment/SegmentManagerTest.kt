@@ -40,7 +40,7 @@ class SegmentManagerTest {
 
         every { context.cacheDir } returns tempFolder.root
         coEvery { segmentDao.getIncompleteSegments() } returns emptyList()
-        coEvery { segmentDao.getSegmentsOlderThan(any()) } returns emptyList()
+        coEvery { segmentDao.getCompleteSegments() } returns emptyList()
 
         segmentManager = SegmentManager(context, segmentDao) { file -> probedDurations[file.name] }
     }
@@ -147,7 +147,7 @@ class SegmentManagerTest {
     }
 
     @Test
-    fun `cleanUpSegments prunes complete segments older than 24h`() = runTest {
+    fun `cleanUpSegments prunes complete segments older than 72h`() = runTest {
         val oldSegment = SegmentEntity(
             id = "old-id",
             filePath = tempFolder.newFile("old_segment.m4a").absolutePath,
@@ -158,7 +158,7 @@ class SegmentManagerTest {
             isComplete = true
         )
 
-        coEvery { segmentDao.getSegmentsOlderThan(any()) } returns listOf(oldSegment)
+        coEvery { segmentDao.getCompleteSegments() } returns listOf(oldSegment)
 
         segmentManager.cleanUpSegments(liveSegmentId = null)
 
@@ -234,7 +234,7 @@ class SegmentManagerTest {
         assertFalse(ran)
         coVerify(exactly = 0) { segmentDao.getIncompleteSegments() }
         coVerify(exactly = 0) { segmentDao.delete(any()) }
-        coVerify(exactly = 0) { segmentDao.getSegmentsOlderThan(any()) }
+        coVerify(exactly = 0) { segmentDao.getCompleteSegments() }
     }
 
     /**

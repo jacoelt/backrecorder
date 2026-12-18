@@ -45,8 +45,8 @@ class WaveformViewEdgeGrabTest {
                     bufferEndTime = bufferEnd,
                     selectionStartTime = selectionStart,
                     selectionEndTime = selectionEnd,
-                    onSelectionStartChanged = { startFractions += it },
-                    onSelectionEndChanged = { endFractions += it },
+                    onSelectionStartChanged = { startFractions += fractionOf(it) },
+                    onSelectionEndChanged = { endFractions += fractionOf(it) },
                     modifier = Modifier.fillMaxWidth(),
                     touchOverhang = margin,
                 )
@@ -99,6 +99,8 @@ class WaveformViewEdgeGrabTest {
         assertEquals(expected, endFractions.last(), 0.01f)
         assertTrue("start handle moved: $startFractions", startFractions.isEmpty())
     }
+
+    private fun fractionOf(time: Long) = (time - bufferStart).toFloat() / (bufferEnd - bufferStart)
 
     private fun drawnFraction(x: Float, surfaceWidth: Float, marginPx: Float) =
         (x - marginPx) / (surfaceWidth - 2 * marginPx)

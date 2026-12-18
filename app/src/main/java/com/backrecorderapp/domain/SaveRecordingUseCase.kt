@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import com.backrecorderapp.R
 import com.backrecorderapp.data.cloud.SavedRecordingUploader
 import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.segment.SegmentManager
@@ -163,6 +164,7 @@ class SaveRecordingUseCase @Inject constructor(
         outputUri: Uri
     ) {
         val tempFiles = mutableListOf<File>()
+        val parts = mutableListOf<File>()
         try {
             // Trim first and last segments, copy middle ones as-is
             for ((index, segment) in segments.withIndex()) {
@@ -188,10 +190,18 @@ class SaveRecordingUseCase @Inject constructor(
                 }
             }
 
+            val marker by lazy { gapMarkerFile().also { tempFiles.add(it) } }
+            for (part in partsWithGapMarkers(segments)) {
+                parts += when (part) {
+                    is SavePart.Segment -> tempFiles[part.index]
+                    SavePart.GapMarker -> marker
+                }
+            }
+
             // Concatenate all temp files into final output
             val mergedFile = File(context.cacheDir, "merged_${System.currentTimeMillis()}.m4a")
             try {
-                concatenateM4aFiles(tempFiles, mergedFile)
+                concatenateM4aFiles(parts, mergedFile)
                 deliver(mergedFile, outputUri)
             } finally {
                 mergedFile.delete()
@@ -199,6 +209,23 @@ class SaveRecordingUseCase @Inject constructor(
         } finally {
             tempFiles.forEach { it.delete() }
         }
+    }
+
+    /**
+     * The tone played where the saved file crosses a pause (#239), so a listener knows time passed
+     * between two sentences that now sit side by side. A pre-encoded resource in the segments' own
+     * format (AAC-LC, 16 kHz mono, 32 kbps), so it is muxed like any segment: nothing is generated
+     * or re-encoded at save time, and a file whose codec config differed from the first track's
+     * would not play past the join. It falls 880 → 440 Hz, pauses, then rises 440 → 880 Hz, at
+     * about -20 dBFS and well clear of the ~1.4 kHz beep some phones use to announce that a call is
+     * being recorded.
+     */
+    private fun gapMarkerFile(): File {
+        val file = File(context.cacheDir, "temp_gap_marker_${System.currentTimeMillis()}.m4a")
+        context.resources.openRawResource(R.raw.gap_marker).use { input ->
+            file.outputStream().use { input.copyTo(it) }
+        }
+        return file
     }
 
     private fun concatenateM4aFiles(inputFiles: List<File>, outputFile: File) {
@@ -369,5 +396,22 @@ class SaveRecordingUseCase @Inject constructor(
             null
         }
         return truncating ?: resolver.openOutputStream(destUri)
+    }
+}
+
+internal sealed interface SavePart {
+    data class Segment(val index: Int) : SavePart
+    data object GapMarker : SavePart
+}
+
+/** [segments] in order, with a [SavePart.GapMarker] wherever recording paused between two of them. */
+internal fun partsWithGapMarkers(segments: List<SegmentEntity>): List<SavePart> = buildList {
+    segments.forEachIndexed { index, segment ->
+        if (index > 0) {
+            val previous = segments[index - 1]
+            val previousEnd = if (previous.isComplete) previous.endTime else previous.startTime + previous.durationMs
+            if (segment.startTime - previousEnd > RecordedTimeline.GAP_THRESHOLD_MS) add(SavePart.GapMarker)
+        }
+        add(SavePart.Segment(index))
     }
 }

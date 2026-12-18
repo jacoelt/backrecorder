@@ -22,6 +22,8 @@ import com.backrecorderapp.data.billing.PurchaseFailure
 import com.backrecorderapp.data.billing.SubscriptionStatus
 import com.backrecorderapp.data.cloud.DriveAuthManager
 import com.backrecorderapp.data.cloud.FakeDriveAuthorizationClient
+import com.backrecorderapp.data.db.SegmentDao
+import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
 import com.backrecorderapp.domain.BlockReason
@@ -31,6 +33,7 @@ import com.backrecorderapp.domain.SaveResult
 import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.testing.PreferenceSnapshot
 import com.backrecorderapp.testing.cleanUpRule
+import com.backrecorderapp.testing.clearRecordedState
 import com.backrecorderapp.testing.createNotificationChannels
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -67,6 +70,7 @@ class SubscriptionGateFlowTest {
     @Inject lateinit var appPreferences: AppPreferences
     @Inject lateinit var billing: FakeBillingRepository
     @Inject lateinit var subscriptionGate: SubscriptionGate
+    @Inject lateinit var segmentDao: SegmentDao
     @Inject lateinit var saveRecordingUseCase: SaveRecordingUseCase
     @Inject lateinit var authorizationClient: FakeDriveAuthorizationClient
     @Inject lateinit var driveAuthManager: DriveAuthManager
@@ -85,6 +89,7 @@ class SubscriptionGateFlowTest {
      */
     @get:Rule(order = 1)
     val cleanUpAfterwards = cleanUpRule(hiltRule) {
+        clearRecordedState(segmentDao)
         runBlocking { preferences.restoreAll() }
         // The grant is the one piece of state a test here now creates that is not a preference,
         // and DriveAuthManager is a @Singleton like the fake behind it.
@@ -410,11 +415,14 @@ class SubscriptionGateFlowTest {
         val startTime = now - 2 * 60 * 60 * 1000L
 
         billing.setStatus(SubscriptionStatus.FREE)
+        seedTwoRecordedHours(now)
         assertEquals(
             "a free user must not reach the full buffer",
             SaveResult.UpgradeRequired(BlockReason.SAVE_RANGE_EXCEEDS_FREE_LIMIT),
             saveRecordingUseCase.execute(startTime, now, Uri.EMPTY)
         )
+        // Gone again, so the subscriber's save below still fails only for want of a recording.
+        clearRecordedState(segmentDao)
 
         billing.setStatus(SubscriptionStatus.ACTIVE)
         assertTrue(
@@ -476,6 +484,24 @@ class SubscriptionGateFlowTest {
         assertTrue(
             "a subscriber's sync must resume",
             subscriptionGate.checkCloudAccess() is GateResult.Allowed
+        )
+    }
+
+    /**
+     * Two hours of recorded audio ending at [now]. The free gate counts recorded minutes since
+     * #239, so a range over an empty buffer holds nothing to refuse.
+     */
+    private fun seedTwoRecordedHours(now: Long) = runBlocking {
+        segmentDao.insert(
+            SegmentEntity(
+                id = "two-hours",
+                filePath = "/nonexistent/two-hours.m4a",
+                waveformPath = "/nonexistent/two-hours.bin",
+                startTime = now - 2 * 60 * 60 * 1000L,
+                endTime = now,
+                durationMs = 2 * 60 * 60 * 1000L,
+                isComplete = true
+            )
         )
     }
 }

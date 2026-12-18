@@ -3,6 +3,7 @@ package com.backrecorderapp.data.segment
 import android.content.Context
 import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.data.db.SegmentEntity
+import com.backrecorderapp.domain.RecordedTimeline
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -24,7 +25,16 @@ class SegmentManager @Inject constructor(
 ) {
     companion object {
         const val SEGMENT_DURATION_MS = 60_000L // 1 minute
-        const val BUFFER_DURATION_MS = 24 * 60 * 60 * 1000L // 24 hours
+        /** How much **recorded** audio the buffer keeps, wherever in time it was recorded (#239). */
+        const val BUFFER_DURATION_MS = 24 * 60 * 60 * 1000L
+
+        /**
+         * The oldest a segment may get, measured from when it was recorded (its end), whatever
+         * [BUFFER_DURATION_MS] would allow. The audio is mostly other people's conversations, so
+         * it is not kept longer than the "save it after it happened" promise needs; 72h covers a
+         * weekend away from a service that died on Friday (#239).
+         */
+        const val MAX_SEGMENT_AGE_MS = 72 * 60 * 60 * 1000L
         private const val SEGMENT_DIR = "segments"
         private const val WAVEFORM_DIR = "waveforms"
 
@@ -167,13 +177,24 @@ class SegmentManager @Inject constructor(
     }
 
     private suspend fun pruneOldSegments() {
-        val cutoff = System.currentTimeMillis() - BUFFER_DURATION_MS
-        segmentDao.getSegmentsOlderThan(cutoff).forEach { delete(it) }
+        segmentsToPrune(segmentDao.getCompleteSegments(), System.currentTimeMillis())
+            .forEach { delete(it) }
     }
+
+    /** Complete segments, oldest first: what retention is decided on. */
+    suspend fun getCompleteSegments(): List<SegmentEntity> = segmentDao.getCompleteSegments()
 
     suspend fun getSegmentsInRange(startTime: Long, endTime: Long): List<SegmentEntity> {
         return segmentDao.getSegmentsInRange(startTime, endTime)
     }
+
+    /**
+     * Recorded audio from [startTime] to the newest end, the open segment counted up to [now]:
+     * what the free plan's "last 15 minutes" is measured against (#239).
+     */
+    suspend fun recordedMsSince(startTime: Long, now: Long): Long =
+        RecordedTimeline.of(segmentDao.getSegmentsInRange(startTime, Long.MAX_VALUE), now)
+            .recordedBetween(startTime, Long.MAX_VALUE)
 
     fun getAllSegments(): Flow<List<SegmentEntity>> {
         return segmentDao.getAllSegments()
@@ -187,5 +208,21 @@ class SegmentManager @Inject constructor(
     suspend fun markAsUploaded(segmentId: String, cloudFileId: String) {
         val segment = segmentDao.getById(segmentId) ?: return
         segmentDao.update(segment.copy(cloudUploaded = true, cloudFileId = cloudFileId))
+    }
+}
+
+/**
+ * Which of the complete segments [complete] retention deletes at [now] (#239): every one whose end
+ * is older than [SegmentManager.MAX_SEGMENT_AGE_MS], and every one beyond the newest
+ * [SegmentManager.BUFFER_DURATION_MS] of recorded audio. The second rule counts recorded time, not
+ * the clock, so a stop does not eat the buffer: audio recorded before a three-hour pause is still
+ * there afterwards. Incomplete rows are never pruned here; the orphan repair owns them (#195).
+ */
+internal fun segmentsToPrune(complete: List<SegmentEntity>, now: Long): List<SegmentEntity> {
+    val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
+    var kept = 0L
+    return complete.sortedByDescending { it.startTime }.filter { segment ->
+        kept += segment.durationMs
+        segment.endTime < ageCutoff || kept > SegmentManager.BUFFER_DURATION_MS
     }
 }

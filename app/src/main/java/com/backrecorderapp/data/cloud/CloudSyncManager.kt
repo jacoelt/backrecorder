@@ -308,10 +308,9 @@ class CloudSyncManager @Inject constructor(
     }
 
     private suspend fun cleanupOldCloudSegments() {
-        val bufferCutoff = System.currentTimeMillis() - SegmentManager.BUFFER_DURATION_MS
         val cloudFiles = driveCloudStorage.listStagingFiles()
 
-        for (file in cloudFiles.filter { it.createdTime < bufferCutoff }) {
+        for (file in stagingFilesToPrune(cloudFiles, System.currentTimeMillis())) {
             try {
                 driveCloudStorage.deleteFile(file.id)
             } catch (e: CancellationException) {
@@ -335,10 +334,10 @@ class CloudSyncManager @Inject constructor(
         if (cloudFiles.isEmpty()) return true
 
         val now = System.currentTimeMillis()
-        val bufferStart = now - SegmentManager.BUFFER_DURATION_MS
+        val bufferStart = now - SegmentManager.MAX_SEGMENT_AGE_MS
 
-        // Find files outside the 24h window
-        val staleFiles = cloudFiles.filter { it.createdTime < bufferStart }
+        // Files the device's own retention would already have deleted (#239)
+        val staleFiles = stagingFilesToPrune(cloudFiles, now)
         if (staleFiles.isEmpty()) {
             appPreferences.setPendingRecoveryFolder(null)
             return true
@@ -437,4 +436,19 @@ internal enum class SyncRefusal {
     NOT_ENTITLED,
     DRIVE_NOT_AUTHORIZED,
     NO_SUITABLE_NETWORK,
+}
+
+/**
+ * The staging files retention deletes, by the device's two rules (#239), so Drive and the phone
+ * never disagree about which minutes exist: older than [SegmentManager.MAX_SEGMENT_AGE_MS], or
+ * beyond the newest [SegmentManager.BUFFER_DURATION_MS] of audio. A staging file is one segment,
+ * so the second rule counts files. Age is read from `createdTime`, the upload, because a staging
+ * listing carries nothing else: a segment is uploaded after it is recorded, so the file can only
+ * outlive its device copy by however long the upload waited.
+ */
+internal fun stagingFilesToPrune(files: List<DriveFileInfo>, now: Long): List<DriveFileInfo> {
+    val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
+    val keepCount = (SegmentManager.BUFFER_DURATION_MS / SegmentManager.SEGMENT_DURATION_MS).toInt()
+    return files.sortedByDescending { it.createdTime }
+        .filterIndexed { index, file -> index >= keepCount || file.createdTime < ageCutoff }
 }

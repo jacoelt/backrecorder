@@ -74,13 +74,13 @@ class SegmentDaoTest {
     }
 
     @Test
-    fun getSegmentsOlderThan() = runTest {
-        dao.insert(makeSegment("old", startTime = 1000, endTime = 61000))
+    fun getCompleteSegmentsOldestFirst() = runTest {
         dao.insert(makeSegment("new", startTime = 500000, endTime = 560000))
+        dao.insert(makeSegment("old", startTime = 1000, endTime = 61000))
+        dao.insert(makeSegment("open", startTime = 600000, endTime = 0, isComplete = false))
 
-        val old = dao.getSegmentsOlderThan(100000)
-        assertEquals(1, old.size)
-        assertEquals("old", old[0].id)
+        val complete = dao.getCompleteSegments()
+        assertEquals(listOf("old", "new"), complete.map { it.id })
     }
 
     @Test

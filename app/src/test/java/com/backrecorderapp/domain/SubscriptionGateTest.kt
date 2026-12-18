@@ -2,7 +2,10 @@ package com.backrecorderapp.domain
 
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.billing.SubscriptionStatus
+import com.backrecorderapp.data.db.SegmentDao
+import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.ComplimentaryAccessStore
+import com.backrecorderapp.data.segment.SegmentManager
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -24,6 +27,7 @@ class SubscriptionGateTest {
     private lateinit var complimentaryAccessStore: ComplimentaryAccessStore
     private lateinit var complimentaryGranted: MutableStateFlow<Boolean>
     private lateinit var billingResolved: MutableStateFlow<Boolean>
+    private lateinit var segmentManager: SegmentManager
     private lateinit var subscriptionGate: SubscriptionGate
 
     @Before
@@ -35,11 +39,63 @@ class SubscriptionGateTest {
         every { complimentaryAccessStore.granted } returns complimentaryGranted
         coEvery { complimentaryAccessStore.isGranted() } answers { complimentaryGranted.value }
         every { billingRepository.statusResolved } returns billingResolved
-        subscriptionGate = SubscriptionGate(
-            billingRepository,
-            complimentaryAccessStore,
-            CoroutineScope(UnconfinedTestDispatcher())
+        segmentManager = continuouslyRecordingSegmentManager()
+        subscriptionGate = gateOver(segmentManager)
+    }
+
+    private fun gateOver(segments: SegmentManager) = SubscriptionGate(
+        billingRepository,
+        complimentaryAccessStore,
+        segments,
+        CoroutineScope(UnconfinedTestDispatcher())
+    )
+
+    private fun segment(id: String, start: Long, end: Long) = SegmentEntity(
+        id = id,
+        filePath = "/$id.m4a",
+        waveformPath = "/$id.bin",
+        startTime = start,
+        endTime = end,
+        durationMs = end - start,
+        isComplete = true
+    )
+
+    /** The gate over a real [SegmentManager] reading [rows], so recorded time is really measured. */
+    private fun gateOverRows(vararg rows: SegmentEntity): SubscriptionGate {
+        val dao = mockk<SegmentDao>()
+        coEvery { dao.getSegmentsInRange(any(), any()) } answers {
+            rows.filter { it.endTime >= firstArg<Long>() && it.startTime <= secondArg<Long>() }
+        }
+        return gateOver(SegmentManager(mockk(relaxed = true), dao, mockk()))
+    }
+
+    @Test
+    fun `free user can still save the last 15 recorded minutes an hour after recording stopped`() = runTest {
+        coEvery { billingRepository.getSubscriptionStatus() } returns SubscriptionStatus.FREE
+        val stoppedAt = System.currentTimeMillis() - 60 * 60_000L
+        val gate = gateOverRows(
+            segment("a", stoppedAt - 30 * 60_000L, stoppedAt - 15 * 60_000L),
+            segment("b", stoppedAt - 15 * 60_000L, stoppedAt)
         )
+
+        val result = gate.checkSaveAccess(stoppedAt - 15 * 60_000L, stoppedAt)
+
+        assertTrue(result is GateResult.Allowed)
+    }
+
+    @Test
+    fun `free user is held to 15 recorded minutes even when they span a pause`() = runTest {
+        coEvery { billingRepository.getSubscriptionStatus() } returns SubscriptionStatus.FREE
+        val now = System.currentTimeMillis()
+        val gate = gateOverRows(
+            segment("before", now - 3 * 60 * 60_000L, now - 2 * 60 * 60_000L),
+            segment("after", now - 10 * 60_000L, now)
+        )
+
+        // 10 recorded minutes after the pause plus 5 before it: within the limit.
+        assertTrue(gate.checkSaveAccess(now - 2 * 60 * 60_000L - 5 * 60_000L, now) is GateResult.Allowed)
+        // 10 after plus 10 before is 20 recorded minutes, whatever the clock says.
+        assertTrue(gate.checkSaveAccess(now - 2 * 60 * 60_000L - 10 * 60_000L, now) is GateResult.Blocked)
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.diagnostics.CrashContextKeys
 import com.backrecorderapp.diagnostics.DiagnosticsConsentGate
 import com.backrecorderapp.notification.NotificationChannels
+import com.backrecorderapp.retention.RetentionScheduler
 import com.backrecorderapp.service.RecordingService
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,7 @@ class BackRecorderApp : Application() {
     @Inject lateinit var analyticsConsentGate: AnalyticsConsentGate
     @Inject lateinit var analyticsUserProperties: AnalyticsUserProperties
     @Inject lateinit var segmentManager: SegmentManager
+    @Inject lateinit var retentionScheduler: RetentionScheduler
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -62,7 +64,8 @@ class BackRecorderApp : Application() {
      * Repairs the rows a killed or failed session left open (#195), so the main screen's buffer
      * and the next save see them fixed without waiting for a recording to start. Skipped while the
      * service runs (`BootReceiver` or crash recovery may have started it already): only the
-     * service knows which incomplete row is live.
+     * service knows which incomplete row is live. The same pass prunes, and schedules the next
+     * prune, so expired audio goes on time with nothing recording (#239).
      */
     private fun cleanUpLeftoverSegments() {
         appScope.launch {
@@ -70,6 +73,7 @@ class BackRecorderApp : Application() {
                 segmentManager.cleanUpSegments(liveSegmentId = null) {
                     !RecordingService.isRunning.value
                 }
+                retentionScheduler.reschedule()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
