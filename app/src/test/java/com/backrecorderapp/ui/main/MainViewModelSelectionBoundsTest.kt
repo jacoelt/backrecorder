@@ -8,7 +8,9 @@ import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
+import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SaveCoordinator
+import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.retention.ExpiringAudioRequest
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
@@ -54,6 +56,7 @@ class MainViewModelSelectionBoundsTest {
     private val isRunning = MutableStateFlow(false)
     private val liveWaveform = LiveWaveform()
     private val segmentManager = mockk<SegmentManager>(relaxed = true)
+    private val subscriptionGate = mockk<SubscriptionGate>(relaxed = true)
 
     @Before
     fun setup() {
@@ -149,6 +152,25 @@ class MainViewModelSelectionBoundsTest {
     }
 
     @Test
+    fun `a prune while the picker is open is fitted once the picker hands the save over`() = runTest {
+        coEvery { segmentManager.getSegmentsInRange(any(), any()) } returns session("a", firstStart, 2)
+        coEvery { subscriptionGate.checkSaveAccess(any(), any()) } returns GateResult.Allowed
+        val viewModel = openScreen()
+        viewModel.updateSelectionStart(firstStart)
+        viewModel.updateSelectionEnd(firstEnd)
+        viewModel.requestSave()
+        assertTrue(viewModel.uiState.value.launchSavePicker)
+
+        segments.value = secondSession
+        advanceUntilIdle()
+        assertEquals(firstStart to firstEnd, viewModel.selection())
+
+        viewModel.saveRecording(mockk(relaxed = true))
+        advanceUntilIdle()
+        assertEquals(secondEnd - 5 * minute to secondEnd, viewModel.selection())
+    }
+
+    @Test
     fun `the default a pruned selection falls back to keeps its five minutes as it follows the live edge`() = runTest {
         segments.value = segments.value +
             segment("live", System.currentTimeMillis() - 3 * minute, 0L, isComplete = false)
@@ -227,7 +249,7 @@ class MainViewModelSelectionBoundsTest {
             cloudSyncManager,
             uploader,
             mockk(relaxed = true),
-            mockk(relaxed = true),
+            subscriptionGate,
             analytics,
             NoOpCrashReporter,
             liveWaveform,

@@ -354,10 +354,7 @@ class MainViewModel @Inject constructor(
                 // prompt about a minute later.
                 val timeline = RecordedTimeline.of(segments, bufferEnd)
                 val unfittedStart = when {
-                    previous.selectionStartTime == 0L -> {
-                        requestedSelectionLength = DEFAULT_SELECTION_MS
-                        timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS)
-                    }
+                    previous.selectionStartTime == 0L -> defaultSelectionStart(timeline, bufferEnd)
                     selectionFollowsLiveEdge -> windowStart(unfittedEnd, timeline, previous)
                     else -> previous.selectionStartTime
                 }
@@ -406,10 +403,8 @@ class MainViewModel @Inject constructor(
         endIsLive: Boolean
     ): Pair<Long, Long> = when {
         end == 0L -> start to end
-        end <= bufferStart || (!endIsLive && start >= bufferEnd) -> {
-            requestedSelectionLength = DEFAULT_SELECTION_MS
-            timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS) to bufferEnd
-        }
+        end <= bufferStart || (!endIsLive && start >= bufferEnd) ->
+            defaultSelectionStart(timeline, bufferEnd) to bufferEnd
         else -> maxOf(start, bufferStart) to if (endIsLive) end else minOf(end, bufferEnd)
     }
 
@@ -792,6 +787,11 @@ class MainViewModel @Inject constructor(
         saveCoordinator.release(claim)
         pendingSaveClaim = null
         refitSelectionToBuffer()
+    }
+
+    private fun defaultSelectionStart(timeline: RecordedTimeline, bufferEnd: Long): Long {
+        requestedSelectionLength = DEFAULT_SELECTION_MS
+        return timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS)
     }
 
     /**
