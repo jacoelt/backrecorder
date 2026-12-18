@@ -35,12 +35,12 @@ class SystemExpiryWarningNotifier @Inject constructor(
         )
 
         // The time of a recording the user made discreetly is not for the lock screen.
-        val publicVersion = baseBuilder()
+        val publicVersion = baseBuilder(deletionAt)
             .setContentText(context.getString(R.string.expiry_warning_public_text))
             .setContentIntent(intent)
             .build()
 
-        val notification = baseBuilder()
+        val notification = baseBuilder(deletionAt)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(intent)
@@ -51,8 +51,10 @@ class SystemExpiryWarningNotifier @Inject constructor(
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
-    private fun baseBuilder() =
+    /** Gone with the audio it announces: a tap after that would have nothing to select. */
+    private fun baseBuilder(deletionAt: Long) =
         NotificationCompat.Builder(context, BackRecorderApp.RECOVERY_CHANNEL_ID)
+            .setTimeoutAfter((deletionAt - System.currentTimeMillis()).coerceAtLeast(1L))
             .setContentTitle(context.getString(R.string.expiry_warning_title))
             .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)

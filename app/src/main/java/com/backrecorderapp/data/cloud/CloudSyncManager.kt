@@ -336,8 +336,20 @@ class CloudSyncManager @Inject constructor(
         val now = System.currentTimeMillis()
         val bufferStart = now - SegmentManager.MAX_SEGMENT_AGE_MS
 
-        // Files the device's own retention would already have deleted (#239)
-        val staleFiles = stagingFilesToPrune(cloudFiles, now)
+        // Files the device's own retention would already have deleted (#239). Only the aged ones
+        // can be a sign of an interruption: the count rule's excess is ordinary rolling eviction,
+        // and a scan landing mid-drain would otherwise rescue minutes of it into a recovery folder.
+        val (staleFiles, excess) = stagingFilesToPrune(cloudFiles, now)
+            .partition { it.recordedTime < bufferStart }
+        for (file in excess) {
+            try {
+                driveCloudStorage.deleteFile(file.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to delete a staging file beyond the buffer", e)
+            }
+        }
         if (staleFiles.isEmpty()) {
             appPreferences.setPendingRecoveryFolder(null)
             return true
