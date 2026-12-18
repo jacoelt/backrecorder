@@ -77,6 +77,8 @@ import com.backrecorderapp.util.messageRes
 import com.backrecorderapp.util.runOnceWhileStarted
 import kotlinx.coroutines.launch
 
+private val SCREEN_CONTENT_PADDING = 16.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
@@ -215,7 +217,7 @@ fun MainScreen(
                 // collapsing bar's measured height, so applying it outside resized the scroll
                 // viewport on every frame of a drag instead of translating the content.
                 .padding(paddingValues)
-                .padding(16.dp),
+                .padding(SCREEN_CONTENT_PADDING),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Disclaimer reminder
@@ -368,7 +370,8 @@ fun MainScreen(
                     selectionEndTime = state.selectionEndTime,
                     onSelectionStartChanged = { viewModel.updateSelectionStart(it) },
                     onSelectionEndChanged = { viewModel.updateSelectionEnd(it) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    touchOverhang = SCREEN_CONTENT_PADDING,
                 )
                 // Clearance so the waveform (especially the end handle) can be
                 // scrolled above the Save FAB in the bottom-right corner.
