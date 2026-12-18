@@ -32,71 +32,117 @@
     <section>
         <p>
             This Privacy Policy describes how <strong>BackRecorder</strong> (“the App”, “we”, “us”, or “our”) handles information when you use the mobile application.
-            This document explains what data is collected, where data is stored, and how the user can control or delete data.
+            This document explains what data is collected, where it goes, whether it is optional, and how you can control or delete it.
         </p>
 
         <div class="note" role="note">
             <strong>Key summary:</strong>
             <ul>
-                <li>We do not collect or store your personal data on any server controlled by the author.</li>
-                <li>Audio files are recorded locally on your device by default.</li>
-                <li>If you enable cloud integration (for example, Google Drive), audio files are uploaded only to <em>your</em> cloud account and are not routed through or retained on any server operated by the app author.</li>
+                <li>Your recordings are stored on your device. They never go to the developer.</li>
+                <li>If you connect Google Drive (premium), recordings are uploaded only to <em>your own</em> Google Drive account.</li>
+                <li>Crash and error reports are <strong>off unless you turn them on</strong>. When on, they are sent to the developer through Google’s Firebase Crashlytics and never include your recordings, file names or Google account.</li>
+                <li>Subscriptions are bought and paid for through Google Play. The app never sees your payment details.</li>
+                <li>The app contains no advertising and no analytics, and does not read your advertising ID.</li>
             </ul>
         </div>
     </section>
 
-    <h2>1. Data collected by the app</h2>
+    <h2>1. Data the app handles</h2>
     <p>
-        BackRecorder is designed to operate locally. By default the application records audio to files stored on the device’s storage.
-        The app does not automatically transmit recorded audio or user information to any servers.
+        BackRecorder records audio to files stored on your device. Recorded audio leaves the device only if you connect Google Drive (section 2).
+        Apart from that, information leaves the device in only two cases, both described below: crash and error reports, if you allow them (section 3),
+        and subscription purchases, which are handled by Google Play (section 4).
+    </p>
+    <p>
+        The app does not ask for your name, does not read your contacts or location, and does not create an account with the developer.
     </p>
 
-    <h2>2. Cloud integration and uploads</h2>
+    <h2>2. Google Drive (optional, premium)</h2>
     <p>
-        Cloud upload functionality (for example: Google Drive integration) is strictly optional and must be explicitly enabled by you.
-        When cloud integration is enabled:
+        Google Drive integration is optional, requires a premium subscription, and must be explicitly connected by you. The app asks Google only for access to
+        the files it creates itself in your Drive, not to your other files. When Drive is connected:
     </p>
     <ul>
-        <li>The app obtains an access token from the cloud provider in order to upload files directly to your cloud account.</li>
-        <li>Audio files that you choose to save are uploaded to your cloud storage account. The destination folder is in your account and managed by you.</li>
-        <li>No copies of your audio files are stored on servers controlled by the author or developer unless you explicitly decide to share them elsewhere.</li>
+        <li>The app obtains an access token from Google in order to upload files directly to your Google Drive account.</li>
+        <li>Recent audio is uploaded in one-minute pieces to the <code>BackRecorder/staging</code> folder of your Drive. Their file names contain the time they were recorded.</li>
+        <li>Each recording you save is also copied to the <code>BackRecorder</code> folder of your Drive, under the name you gave it.</li>
+        <li>To notice if you switch Google accounts, the app reads your Google account’s email address and identifier from Google and keeps them on your device. They are not sent to the developer.</li>
+        <li>No copies of your audio are sent to, or stored on, servers controlled by the developer.</li>
     </ul>
-
-    <h2>3. What the author does NOT do</h2>
-    <ul>
-        <li>We do not collect or aggregate recordings or user files on any author-controlled backend.</li>
-        <li>We do not sell, rent, or otherwise monetize your recordings.</li>
-        <li>We do not use your recordings for analytics, machine learning, or similar processing on author servers.</li>
-    </ul>
-
-    <h2>4. Third-party services</h2>
     <p>
-        If you enable cloud upload, third-party services (for example Google Drive) will be involved when you upload files. Those services are governed by their own privacy policies and terms of service.
-        We recommend reviewing the provider’s privacy policy to understand how they process and store your data.
+        You can turn uploads off, or disconnect Drive, at any time in the app’s Settings. You can also remove the app’s access from your Google account settings.
     </p>
 
-    <h2>5. Security and storage</h2>
+    <h2>3. Crash and error reports (optional, off by default)</h2>
     <p>
-        Audio files are stored on the device file system. You can manage or delete these files using the app or your file manager.
-        When uploading to your cloud account, files are transmitted using the transport mechanisms provided by the cloud provider. The app attempts to follow best practices for secure transmission, but ultimate security guarantees are provided by the cloud provider.
+        If you allow it, when you first open the app or later in <strong>Settings → Privacy</strong>, the app sends crash and error reports to the developer using
+        <strong>Firebase Crashlytics</strong>, a service provided by Google. These reports help find and fix bugs. Nothing is sent until you turn this on.
+    </p>
+    <p>A report can contain:</p>
+    <ul>
+        <li>what went wrong: the error, where in the app’s code it happened, and short technical log lines leading up to it, with any file paths and file addresses removed;</li>
+        <li>coarse app state: for example whether a recording was running, whether you have premium, which upload setting is chosen, whether Drive is connected, and roughly how much audio is stored;</li>
+        <li>device information collected by Crashlytics: device model, Android version, app version, screen orientation, free memory and storage;</li>
+        <li>random installation identifiers created by Firebase, used to group reports from the same installation. They are not linked to your name, Google account or advertising ID.</li>
+    </ul>
+    <p>
+        Reports never include your recordings, the names of your recordings, file locations, exact recording times, or your Google account.
+        Google keeps Crashlytics reports for 90 days. Turning reports off in <strong>Settings → Privacy</strong> stops any further reports and deletes those not yet sent.
+        Declining changes nothing about how the app works. See <a href="https://firebase.google.com/support/privacy">Firebase’s privacy information</a>.
     </p>
 
-    <h2>6. User control</h2>
-    <p>You have full control over recordings and cloud behavior:</p>
+    <h2>4. Subscriptions and Google Play</h2>
+    <p>
+        Premium subscriptions are sold through Google Play Billing. Google runs the purchase screen and processes the payment under its own terms; the app never sees your payment details.
+        The app receives from Google Play only whether you have an active subscription and the information it needs to confirm a purchase, and it keeps no payment data.
+        You can manage or cancel your subscription in the Google Play Store.
+    </p>
+    <p>
+        If you redeem a complimentary access code in Settings, it is checked on your device. Only a scrambled (hashed) form of the code is stored, on your device.
+    </p>
+
+    <h2>5. What the developer does NOT do</h2>
     <ul>
-        <li>You may enable or disable cloud uploads at any time in the app.</li>
-        <li>You may delete audio files stored locally using any file manager.</li>
-        <li>If you uploaded files to your cloud account, you can remove them from your cloud provider’s interface.</li>
+        <li>We do not collect or store your recordings or files on any developer-controlled backend.</li>
+        <li>We do not sell, rent, or otherwise monetize your recordings or your data.</li>
+        <li>We do not show ads, use analytics or advertising tracking, or read your advertising ID.</li>
+        <li>We do not use your recordings for analytics, machine learning, or similar processing.</li>
     </ul>
 
-    <h2>7. Legal responsibility</h2>
+    <h2>6. Third-party services</h2>
+    <p>
+        The app relies on services provided by Google: Google Drive (if you connect it), Firebase Crashlytics (if you allow crash reports), and Google Play (for subscriptions).
+        Those services are governed by their own privacy policies and terms of service, including the
+        <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.
+    </p>
+
+    <h2>7. Security and storage</h2>
+    <p>
+        Audio files are stored on the device file system. You can manage or delete saved recordings using your file manager.
+        Data sent to Google Drive, Firebase Crashlytics and Google Play is transmitted over encrypted connections provided by Google.
+    </p>
+    <p>
+        Android may back up the app’s settings to your own Google account (Android Auto Backup), including your choices in the app and, if Drive is connected, your Google account’s email address and identifier.
+        Recordings are never included in that backup.
+    </p>
+
+    <h2>8. User control</h2>
+    <p>You have full control over recordings and what leaves your device:</p>
+    <ul>
+        <li>You may turn crash and error reports on or off at any time in <strong>Settings → Privacy</strong>.</li>
+        <li>You may turn Drive uploads off, or disconnect Drive, at any time in the app’s Settings.</li>
+        <li>You may delete saved recordings using any file manager. Uninstalling the app deletes everything it stored on your device.</li>
+        <li>If you uploaded files to your Google Drive, you can remove them from Google Drive.</li>
+    </ul>
+
+    <h2>9. Legal responsibility</h2>
     <p>
         Recording another person’s conversations or the surrounding environment may be illegal in some jurisdictions.
         It is your sole responsibility to ensure that you comply with all applicable laws and regulations where you use the app.
         The author of this application assumes no liability for any illegal, negligent, or improper use of the app.
     </p>
 
-    <h2>8. Data retention</h2>
+    <h2>10. Data retention</h2>
     <p>
         Saved files remain locally on the device until you manually delete them.
         Saved files uploaded to your cloud storage remain there until you delete them via your cloud provider.
@@ -109,32 +155,32 @@
         removed), those copies remain until you delete them via your cloud provider.
         Saved recordings are your own files and are not affected by this.
         Recovery folders the app creates in your cloud storage after a long interruption remain there until you delete them via your cloud provider.
+        <br/>
+        Crash and error reports are kept by Google for 90 days (section 3).
     </p>
 
-    <h2>9. Children</h2>
+    <h2>11. Children</h2>
     <p>
         The app is not directed to children. If you are under the minimum age required by law in your jurisdiction, do not use this app.
     </p>
 
-    <h2>10. Changes to this Privacy Policy</h2>
+    <h2>12. Changes to this Privacy Policy</h2>
     <p>
         We may update this Privacy Policy from time to time. The “Last updated” date at the top of this page will change to reflect the effective date of any update.
         Continued use of the app constitutes acceptance of the updated policy.
     </p>
 
-    <h2>11. Contact</h2>
+    <h2>13. Contact</h2>
     <p>
         If you have any questions about this Privacy Policy, please contact the developer at:
         <br/>
-        <strong><a href="mailto:backrecorder.contact@gmail.com">backrecorder.contact@gmail.com</a></strong>
-        <br/>
-        Replace the address above with the appropriate contact address for your app.
+        <strong><a href="mailto:contact.backrecorder@gmail.com">contact.backrecorder@gmail.com</a></strong>
     </p>
 
     <footer>
         <p>
             <small>
-                This Privacy Policy applies only to the BackRecorder mobile application and not to any third-party services you choose to use (for example, Google Drive). Always review the privacy terms of third-party cloud providers before enabling integration.
+                This Privacy Policy applies only to the BackRecorder mobile application and not to the third-party services it uses (Google Drive, Firebase Crashlytics and Google Play). Review Google’s privacy terms before enabling those features.
             </small>
         </p>
     </footer>
