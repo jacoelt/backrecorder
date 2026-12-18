@@ -334,22 +334,10 @@ class CloudSyncManager @Inject constructor(
         if (cloudFiles.isEmpty()) return true
 
         val now = System.currentTimeMillis()
-        val bufferStart = now - SegmentManager.MAX_SEGMENT_AGE_MS
+        val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
 
-        // Files the device's own retention would already have deleted (#239). Only the aged ones
-        // can be a sign of an interruption: the count rule's excess is ordinary rolling eviction,
-        // and a scan landing mid-drain would otherwise rescue minutes of it into a recovery folder.
-        val (staleFiles, excess) = stagingFilesToPrune(cloudFiles, now)
-            .partition { it.recordedTime < bufferStart }
-        for (file in excess) {
-            try {
-                driveCloudStorage.deleteFile(file.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to delete a staging file beyond the buffer", e)
-            }
-        }
+        // Files past the 72h age limit (#239)
+        val staleFiles = stagingFilesToPrune(cloudFiles, now)
         if (staleFiles.isEmpty()) {
             appPreferences.setPendingRecoveryFolder(null)
             return true
@@ -363,7 +351,7 @@ class CloudSyncManager @Inject constructor(
         // Thresholds: more than an hour of audio outside the window, or the newest stale file
         // sitting more than 12h before the window starts.
         val staleSpanHours = (newest - oldest) / HOUR_MS
-        val gapHours = (bufferStart - newest) / HOUR_MS
+        val gapHours = (ageCutoff - newest) / HOUR_MS
 
         val needsRecovery =
             staleSpanHours >= STALE_THRESHOLD_HOURS || gapHours >= STALE_GAP_THRESHOLD_HOURS
@@ -451,15 +439,14 @@ internal enum class SyncRefusal {
 }
 
 /**
- * The staging files retention deletes, by the device's two rules (#239), so Drive and the phone
- * never disagree about which minutes exist: older than [SegmentManager.MAX_SEGMENT_AGE_MS], or
- * beyond the newest [SegmentManager.BUFFER_DURATION_MS] of audio. A staging file is one segment,
- * so the second rule counts files. Age is the recording time read from the file's name, as the
- * issue's rule says: a backlog uploaded days late would otherwise stay up to 72h past its upload.
+ * The staging files retention deletes (#239): those recorded more than
+ * [SegmentManager.MAX_SEGMENT_AGE_MS] ago. Only the age rule, not the device's 24h-of-audio
+ * budget: `staging` is found by name, so every install on the account shares it, and a file count
+ * would have two recording phones evict each other's copies. Age is the recording time read from
+ * the file's name, as the issue's rule says: a backlog uploaded days late would otherwise stay up
+ * to 72h past its upload.
  */
 internal fun stagingFilesToPrune(files: List<DriveFileInfo>, now: Long): List<DriveFileInfo> {
     val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
-    val keepCount = (SegmentManager.BUFFER_DURATION_MS / SegmentManager.SEGMENT_DURATION_MS).toInt()
-    return files.sortedByDescending { it.recordedTime }
-        .filterIndexed { index, file -> index >= keepCount || file.recordedTime < ageCutoff }
+    return files.filter { it.recordedTime < ageCutoff }
 }

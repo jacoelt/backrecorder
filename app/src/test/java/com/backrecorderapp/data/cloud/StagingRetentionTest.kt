@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Drive staging follows the device's two retention rules (#239). */
+/** Drive staging follows the 72h age rule (#239); the folder is shared by every install, so no file count. */
 class StagingRetentionTest {
 
     private val minute = 60_000L
@@ -46,8 +46,8 @@ class StagingRetentionTest {
     }
 
     @Test
-    fun `only the newest 24 hours of segments are kept`() {
+    fun `more than 24 hours of recent audio is kept, since other phones may share the folder`() {
         val files = (0 until 1441).map { DriveFileInfo("f$it", now - it * minute) }
-        assertEquals(listOf("f1440"), stagingFilesToPrune(files, now).map { it.id })
+        assertTrue(stagingFilesToPrune(files, now).isEmpty())
     }
 }

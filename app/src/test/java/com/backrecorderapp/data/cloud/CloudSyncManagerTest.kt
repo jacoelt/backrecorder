@@ -367,7 +367,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun `files beyond the newest 24 hours are deleted, never rescued`() = runTest {
+    fun `a recent backlog beyond 24 hours is kept, never rescued`() = runTest {
         // A scan landing mid-drain: well over 24h of uploads, all of it recent.
         val now = System.currentTimeMillis()
         val files = (0 until 1500).map { DriveFileInfo("f$it", now - it * 60_000L) }
@@ -378,8 +378,7 @@ class CloudSyncManagerTest {
         advanceTimeBy(1)
 
         coVerify(exactly = 0) { driveCloudStorage.moveToRecoveryFolder(any(), any()) }
-        coVerify { driveCloudStorage.deleteFile("f1499") }
-        coVerify(exactly = 0) { driveCloudStorage.deleteFile("f0") }
+        coVerify(exactly = 0) { driveCloudStorage.deleteFile(any()) }
         sync.stopSync()
     }
 
