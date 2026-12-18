@@ -389,7 +389,8 @@ class MainViewModel @Inject constructor(
      * inverted the start handle's clamp range, which crashed the drag; one only starting
      * before it drew its handle off the waveform. The tidy discarding an orphan whose end was
      * drawn as "now" (#195) does the same to a stopped buffer's end, mirrored. A live end is left
-     * alone: presets put it on the wall clock, past `bufferEnd`.
+     * alone: while recording it sits on the wall clock (the follow snap or a preset), past
+     * `bufferEnd`.
      *
      * A selection whose audio is wholly gone falls back to the default, and resets
      * [requestedSelectionLength] with it as the first emission's default does.
@@ -402,7 +403,7 @@ class MainViewModel @Inject constructor(
         timeline: RecordedTimeline,
         endIsLive: Boolean
     ): Pair<Long, Long> = when {
-        end == 0L -> start to end
+        end == 0L -> start to end // 0 = no selection yet (set while the buffer was empty); nothing to fit
         end <= bufferStart || (!endIsLive && start >= bufferEnd) ->
             defaultSelectionStart(timeline, bufferEnd) to bufferEnd
         else -> maxOf(start, bufferStart) to if (endIsLive) end else minOf(end, bufferEnd)
