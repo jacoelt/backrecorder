@@ -776,9 +776,10 @@ class RecordSelectSaveFlowTest {
 
         /**
          * How far past the history's most the saved clip must reach. The live segment adds up to
-         * [LIVE_FEED_MS]; the filename reads the slid start in whole seconds and the save takes
-         * its start a moment after the picker opens, so the history can be up to ~1.5s shorter
-         * than counted. The bound sits between the two.
+         * [LIVE_FEED_MS]; the history can come out about 2 s shorter than counted, because the
+         * filename reads the slid start in whole seconds, the save takes its start a moment after
+         * the picker opens, and concatenation drops about one AAC frame (≤64 ms) per joined file.
+         * The bound sits between the two; if it flakes, widen [LIVE_FEED_MS], not this.
          */
         const val LIVE_PRESENCE_MARGIN_US = 2_500_000L
 

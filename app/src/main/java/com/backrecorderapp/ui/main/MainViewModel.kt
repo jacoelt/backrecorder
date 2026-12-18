@@ -489,8 +489,10 @@ class MainViewModel @Inject constructor(
      * start while shorter than [requestedSelectionLength], sliding at that length after.
      */
     private fun windowStart(selectionEnd: Long, bufferStart: Long, previous: MainUiState): Long {
-        // At least a minute: the drag handlers clamp the end to start + 1 min, and a window
-        // narrower than that throws there (a Select all tapped in the buffer's first minute).
+        // At least a minute once the buffer is: the drag handlers clamp the end to start + 1 min
+        // and throw on a narrower window, which a Select all tapped in the buffer's first minute
+        // would otherwise keep for the session. A buffer still younger than a minute clamps the
+        // window to bufferStart, and a drag there still throws, as it did before #197.
         val length = (
             requestedSelectionLength.takeIf { it > 0 }
                 ?: (previous.selectionEndTime - previous.selectionStartTime)
