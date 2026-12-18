@@ -230,14 +230,14 @@ class RecordSelectSaveFlowTest {
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.preset_5_min))
             .performClick()
         composeRule.waitForIdle()
-        // A preset ends on the live edge, which it then follows while recording (#173), so the
-        // span grows by however long the emulator takes to get here — seconds, never the minute a
-        // snapped range would add.
+        // A preset ends on the live edge and then slides with it as a window of its exact length
+        // (#197), so only the label's whole-second truncation separates the reading from five
+        // minutes — never the minute a snapped range would add, nor a span that grew.
         val presetDurationMs = selectedDurationMs()
         assertTrue(
-            "The 5 min preset must select exactly five minutes, not a snapped range " +
+            "The 5 min preset must select exactly five minutes, not a snapped or growing range " +
                 "(got ${presetDurationMs}ms)",
-            presetDurationMs in 5 * MINUTE_MS..5 * MINUTE_MS + PRESET_FOLLOW_SLACK_MS
+            presetDurationMs in 5 * MINUTE_MS - LABEL_TRUNCATION_SLACK_MS..5 * MINUTE_MS
         )
 
         // ---- drag the handles -------------------------------------------------------------------
@@ -298,6 +298,7 @@ class RecordSelectSaveFlowTest {
         // ---- the end handle must reach the currently-recording minute ---------------------------
         // Dragged to the right edge the ceil overshoots the buffer, so the clamp to bufferEndTime
         // decides — and bufferEndTime sits inside the live segment, past the last complete minute.
+        val followSince = System.currentTimeMillis()
         dragHandle(
             isStart = false,
             fromFraction = renderedFraction(SELECTION_END_OFFSET_MS),
@@ -362,14 +363,20 @@ class RecordSelectSaveFlowTest {
             }
             createDocumentTitles().isNotEmpty()
         }
+        val followedMs = System.currentTimeMillis() - followSince
+        assertTrue(
+            "The selection followed the live edge for ${followedMs}ms, longer than the audio " +
+                "seeded under its start, so the save would trim from past the end of it",
+            followedMs < FOLLOWED_START_FEED_MS
+        )
         // The end has been back on the live edge since the last drag, so the start has slid
-        // along with it: seconds past the floored minute, never the half minute a missing floor
-        // would leave it at.
+        // along with it for at most that long — where a missing floor would leave it half a
+        // minute out.
         val startSlideMs = savedStartFromFilename(createDocumentTitles().last()) - expectedStart
         assertTrue(
             "Save filename must carry the floored start of the selection, slid only by how long " +
-                "the selection followed the live edge (slid ${startSlideMs}ms)",
-            startSlideMs in 0..PRESET_FOLLOW_SLACK_MS
+                "the selection followed the live edge (slid ${startSlideMs}ms in ${followedMs}ms)",
+            startSlideMs in 0..followedMs + LABEL_TRUNCATION_SLACK_MS
         )
 
         assertEquals("The save reported a failure", SAVE_SUCCESS, awaitSaveOutcome())
@@ -751,8 +758,6 @@ class RecordSelectSaveFlowTest {
          */
         const val MIN_LIVE_SEGMENT_GAP_MS = 3_000L
         const val LABEL_TRUNCATION_SLACK_MS = 1_000L
-        // The selection follows the live edge between the tap and the assertion; well under the 60 s a snap would add.
-        const val PRESET_FOLLOW_SLACK_MS = 10_000L
 
         /** Mirrors `WaveformView`'s private zone geometry, so a press lands on a handle tab. */
         const val LABEL_ROW_HEIGHT_DP = 20
@@ -762,8 +767,11 @@ class RecordSelectSaveFlowTest {
         const val HISTORY_FEED_MS = 400L
         const val LIVE_FEED_MS = 5_000L
 
-        /** Longer than the start can slide while following ([PRESET_FOLLOW_SLACK_MS]). */
-        const val FOLLOWED_START_FEED_MS = 20_000L
+        /**
+         * Audio under the selection's first segment, for its start to slide into while the
+         * selection follows the live edge before the save; short of the row's whole minute.
+         */
+        const val FOLLOWED_START_FEED_MS = 50_000L
         const val WAVEFORM_SAMPLES = 50
 
         /**
