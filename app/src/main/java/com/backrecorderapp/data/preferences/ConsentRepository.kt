@@ -9,12 +9,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The two privacy choices made on first launch and changeable in Settings (#129): *diagnostics*
- * (crash and error reports) and *marketing measurement* (install attribution, #130). Both default
- * to off, and declining either never limits a feature.
+ * The privacy choice made on first launch and changeable in Settings (#129): *diagnostics*, crash
+ * and error reports. It defaults to off, and declining it never limits a feature.
  *
- * The consent flows read as denied when DataStore cannot be read, for the reason
- * [ComplimentaryAccessStore] spells out: they are collected on the application scope, where an
+ * The consent flow reads as denied when DataStore cannot be read, for the reason
+ * [ComplimentaryAccessStore] spells out: it is collected on the application scope, where an
  * uncaught throw kills the process. The degraded value does not end the collection, though -
  * [retryIndefinitely] keeps re-subscribing behind it, because a gate that stopped reading would
  * leave a later change in Settings silently without effect until the app was restarted.
@@ -27,20 +26,7 @@ class ConsentRepository @Inject constructor(
         const val TAG = "ConsentRepository"
     }
 
-    val diagnostics: Flow<Boolean> = appPreferences.diagnosticsConsent.deniedOnReadFailure()
-
-    val marketing: Flow<Boolean> = appPreferences.marketingConsent.deniedOnReadFailure()
-
-    val choicesMade: Flow<Boolean> = appPreferences.privacyChoicesMade
-
-    suspend fun saveChoices(diagnostics: Boolean, marketing: Boolean) =
-        appPreferences.setPrivacyChoices(diagnostics = diagnostics, marketing = marketing)
-
-    suspend fun setDiagnostics(consent: Boolean) = appPreferences.setDiagnosticsConsent(consent)
-
-    suspend fun setMarketing(consent: Boolean) = appPreferences.setMarketingConsent(consent)
-
-    private fun Flow<Boolean>.deniedOnReadFailure(): Flow<Boolean> = this
+    val diagnostics: Flow<Boolean> = appPreferences.diagnosticsConsent
         .retryIndefinitely(
             retryable = { it is IOException },
             onPersistentFailure = { e ->
@@ -49,4 +35,10 @@ class ConsentRepository @Inject constructor(
             }
         )
         .distinctUntilChanged()
+
+    val choicesMade: Flow<Boolean> = appPreferences.privacyChoicesMade
+
+    suspend fun saveChoices(diagnostics: Boolean) = appPreferences.setPrivacyChoices(diagnostics)
+
+    suspend fun setDiagnostics(consent: Boolean) = appPreferences.setDiagnosticsConsent(consent)
 }

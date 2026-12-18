@@ -1,6 +1,5 @@
 package com.backrecorderapp.ui.main
 
-import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
 
@@ -72,7 +71,6 @@ import java.io.IOException
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelSaveTest {
 
-    private val analytics = mockk<Analytics>(relaxed = true)
     private val crashReporter = mockk<CrashReporter>(relaxed = true)
 
     private lateinit var context: Context
@@ -116,7 +114,6 @@ class MainViewModelSaveTest {
             saveRecordingUseCase,
             failureNotifier,
             NoOpCrashReporter,
-            analytics,
             CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
             UnconfinedTestDispatcher()
         )
@@ -150,7 +147,6 @@ class MainViewModelSaveTest {
         savedRecordingUploader,
         billingRepository,
         subscriptionGate,
-        analytics,
         crashReporter,
         LiveWaveform(),
         ExpiringAudioRequest(),
@@ -741,51 +737,6 @@ class MainViewModelSaveTest {
     }
 
     @Test
-    fun `every successful save is reported with its duration (issue 130)`() = runTest {
-        coEvery { saveRecordingUseCase.execute(any(), any(), any()) } returns SaveResult.Success
-
-        repeat(2) {
-            val claim = saveCoordinator.tryClaim()!!
-            saveCoordinator.save(claim, startTime = 1_000L, endTime = 601_000L, outputUri = mockk())
-            advanceUntilIdle()
-        }
-
-        verify(exactly = 2) { analytics.recordingSaved(600_000L) }
-    }
-
-    @Test
-    fun `a failed or refused save is never reported as saved (issue 130)`() = runTest {
-        coEvery { saveRecordingUseCase.execute(any(), any(), any()) } returnsMany listOf(
-            SaveResult.Error("no data"),
-            SaveResult.UpgradeRequired(BlockReason.SAVE_RANGE_EXCEEDS_FREE_LIMIT)
-        )
-
-        repeat(2) {
-            val claim = saveCoordinator.tryClaim()!!
-            saveCoordinator.save(claim, startTime = 0L, endTime = 60_000L, outputUri = mockk())
-            advanceUntilIdle()
-        }
-
-        verify(exactly = 0) { analytics.recordingSaved(any()) }
-    }
-
-    @Test
-    fun `starting a recording from the screen is reported (issue 130)`() = runTest {
-        mockkObject(RecordingService.Companion)
-        try {
-            every { RecordingService.start(any()) } just Runs
-
-            buildViewModel().toggleRecording()
-            advanceUntilIdle()
-
-            verify(exactly = 1) { RecordingService.start(context) }
-            verify(exactly = 1) { analytics.recordingStarted() }
-        } finally {
-            unmockkObject(RecordingService.Companion)
-        }
-    }
-
-    @Test
     fun `starting a recording raises the keep-alive tip (issue 161)`() = runTest {
         mockkObject(RecordingService.Companion)
         try {
@@ -818,7 +769,6 @@ class MainViewModelSaveTest {
                 advanceUntilIdle()
 
                 verify(exactly = 1) { RecordingService.start(context) }
-                verify(exactly = 1) { analytics.recordingStarted() }
                 coVerify(exactly = 1) { appPreferences.raiseKeepAliveTipOnce() }
                 verify(exactly = 1) { crashReporter.recordNonFatal(any(), "preference_write_failed") }
             } finally {
@@ -879,7 +829,6 @@ class MainViewModelSaveTest {
 
             verify(exactly = 0) { crashReporter.recordNonFatal(any(), any()) }
             verify(exactly = 0) { RecordingService.start(any()) }
-            verify(exactly = 0) { analytics.recordingStarted() }
         } finally {
             unmockkObject(RecordingService.Companion)
         }

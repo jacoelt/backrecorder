@@ -122,12 +122,11 @@ class FirstLaunchFlowTest {
 
     /**
      * The privacy step navigates only once its write has returned, so these are already on disk:
-     * answered, diagnostics on, and marketing still off because its switch was never touched (#152).
+     * answered, and diagnostics on although its switch was never touched (#152).
      */
     private fun assertOnlyDiagnosticsAllowed() = runBlocking {
         assertTrue(appPreferences.privacyChoicesMade.first())
         assertTrue(appPreferences.diagnosticsConsent.first())
-        assertFalse(appPreferences.marketingConsent.first())
     }
 
     /**

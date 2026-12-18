@@ -8,6 +8,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -15,7 +16,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -26,7 +29,6 @@ class PrivacyViewModelTest {
 
     private val consentRepository = mockk<ConsentRepository>(relaxed = true) {
         every { diagnostics } returns flowOf(false)
-        every { marketing } returns flowOf(false)
     }
 
     @Before
@@ -43,67 +45,83 @@ class PrivacyViewModelTest {
     }
 
     @Test
-    fun `the first-launch answer is saved the right way round before moving on`() {
+    fun `continue saves diagnostics as its switch shows, then moves on`() {
         val viewModel = PrivacyViewModel(consentRepository)
-        var moved = false
 
-        viewModel.saveChoices(diagnostics = true, marketing = false) { moved = true }
+        viewModel.saveChoices(diagnostics = true)
 
-        coVerify { consentRepository.saveChoices(diagnostics = true, marketing = false) }
-        assertTrue(moved)
+        coVerify(exactly = 1) { consentRepository.saveChoices(true) }
+        assertTrue(viewModel.answered.value)
         assertFalse(viewModel.saveFailed.value)
     }
 
     @Test
-    fun `allowing diagnostics leaves an untouched marketing switch off`() {
+    fun `continue with the switch untouched saves diagnostics off`() {
         val viewModel = PrivacyViewModel(consentRepository)
-        var moved = false
 
-        viewModel.allowDiagnosticsAndContinue(marketing = false) { moved = true }
+        viewModel.saveChoices(diagnostics = false)
 
-        coVerify(exactly = 1) { consentRepository.saveChoices(diagnostics = true, marketing = false) }
-        assertTrue(moved)
+        coVerify(exactly = 1) { consentRepository.saveChoices(false) }
+        assertTrue(viewModel.answered.value)
     }
 
     @Test
-    fun `allowing diagnostics keeps marketing on when the user turned it on`() {
+    fun `allowing diagnostics saves it on whatever the switch shows`() {
         val viewModel = PrivacyViewModel(consentRepository)
 
-        viewModel.allowDiagnosticsAndContinue(marketing = true) {}
+        viewModel.allowDiagnosticsAndContinue()
 
-        coVerify(exactly = 1) { consentRepository.saveChoices(diagnostics = true, marketing = true) }
+        coVerify(exactly = 1) { consentRepository.saveChoices(true) }
+        assertTrue(viewModel.answered.value)
     }
 
     @Test
-    fun `continue with both switches untouched saves both as off`() {
+    fun `a second answer while the first is saving is ignored (issue 160)`() {
+        val write = CompletableDeferred<Unit>()
+        coEvery { consentRepository.saveChoices(any()) } coAnswers { write.await() }
         val viewModel = PrivacyViewModel(consentRepository)
 
-        viewModel.saveChoices(diagnostics = false, marketing = false) {}
+        viewModel.allowDiagnosticsAndContinue()
+        assertEquals(PrivacyAnswer.ALLOW_DIAGNOSTICS, viewModel.answering.value)
+        assertFalse(viewModel.answered.value)
 
-        coVerify(exactly = 1) { consentRepository.saveChoices(diagnostics = false, marketing = false) }
+        viewModel.saveChoices(diagnostics = false)
+        viewModel.allowDiagnosticsAndContinue()
+        write.complete(Unit)
+
+        coVerify(exactly = 1) { consentRepository.saveChoices(any()) }
+        coVerify(exactly = 1) { consentRepository.saveChoices(true) }
+        assertEquals(PrivacyAnswer.ALLOW_DIAGNOSTICS, viewModel.answering.value)
+        assertTrue(viewModel.answered.value)
+    }
+
+    @Test
+    fun `nothing is being answered before a tap`() {
+        val viewModel = PrivacyViewModel(consentRepository)
+
+        assertNull(viewModel.answering.value)
+        assertFalse(viewModel.answered.value)
     }
 
     @Test
     fun `a failed allow still moves the user on and reports the failure`() {
-        coEvery { consentRepository.saveChoices(any(), any()) } throws IOException("disk full")
+        coEvery { consentRepository.saveChoices(any()) } throws IOException("disk full")
         val viewModel = PrivacyViewModel(consentRepository)
-        var moved = false
 
-        viewModel.allowDiagnosticsAndContinue(marketing = false) { moved = true }
+        viewModel.allowDiagnosticsAndContinue()
 
-        assertTrue(moved)
+        assertTrue(viewModel.answered.value)
         assertTrue(viewModel.saveFailed.value)
     }
 
     @Test
     fun `a failed first-launch save still moves the user on`() {
-        coEvery { consentRepository.saveChoices(any(), any()) } throws IOException("disk full")
+        coEvery { consentRepository.saveChoices(any()) } throws IOException("disk full")
         val viewModel = PrivacyViewModel(consentRepository)
-        var moved = false
 
-        viewModel.saveChoices(diagnostics = true, marketing = false) { moved = true }
+        viewModel.saveChoices(diagnostics = true)
 
-        assertTrue(moved)
+        assertTrue(viewModel.answered.value)
         assertTrue(viewModel.saveFailed.value)
     }
 

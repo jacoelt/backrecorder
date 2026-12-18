@@ -12,7 +12,6 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
-import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.diagnostics.CrashReporter
 import kotlinx.coroutines.CancellationException
@@ -40,8 +39,7 @@ import kotlin.coroutines.resume
 class PlayBillingRepository @Inject constructor(
     clientFactory: BillingClientFactory,
     @ApplicationScope private val appScope: CoroutineScope,
-    private val crashReporter: CrashReporter,
-    private val analytics: Analytics
+    private val crashReporter: CrashReporter
 ) : BillingRepository, PurchasesUpdatedListener {
 
     companion object {
@@ -434,9 +432,7 @@ class PlayBillingRepository @Inject constructor(
     private sealed interface Prepared {
         data class Offer(
             val details: ProductDetails,
-            val offerToken: String,
-            val plan: BillingPeriod,
-            val trial: Boolean
+            val offerToken: String
         ) : Prepared
         data class Unavailable(val failure: PurchaseFailure) : Prepared
     }
@@ -465,12 +461,7 @@ class PlayBillingRepository @Inject constructor(
                 )
             )
 
-        return Prepared.Offer(
-            details,
-            offer.offerToken,
-            plan.period,
-            trial = offer.freeTrialPhase() != null
-        )
+        return Prepared.Offer(details, offer.offerToken)
     }
 
     /** Connects if needed and asks Play for the product, retrying once over a dropped binding. */
@@ -677,7 +668,6 @@ class PlayBillingRepository @Inject constructor(
         // and no sheet is ever shown. Hence the withContext above.
         val result = billingClient.launchBillingFlow(activity, flowParams)
         if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-            analytics.checkoutBegun(offer.plan, offer.trial)
             null
         } else {
             reportFailure(

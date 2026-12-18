@@ -42,13 +42,13 @@ internal object FirstLaunchScreens {
         rule.onNodeWithText(accept).performClick()
     }
 
-    /** The privacy step that follows the disclaimer; Continue without touching either switch. */
+    /** The privacy step that follows the disclaimer; Continue without touching the switch. */
     fun continueWithDefaultPrivacyChoices(rule: MainComposeRule) {
         awaitPrivacyStep(rule)
         rule.onNodeWithText(rule.activity.getString(R.string.privacy_continue)).performClick()
     }
 
-    /** The privacy step's other answer (#152): diagnostics on, marketing as its switch shows. */
+    /** The privacy step's other answer (#152): diagnostics on whatever its switch shows. */
     fun allowDiagnosticsAndContinue(rule: MainComposeRule) {
         awaitPrivacyStep(rule)
         rule.onNodeWithText(rule.activity.getString(R.string.privacy_allow_diagnostics_continue))

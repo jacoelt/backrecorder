@@ -6,7 +6,7 @@ The CSV decides what is declared. This file only records what the code does. Whe
 
 ## Leaves the device, to the developer's Firebase project
 
-Only built with `google-services.json`. Without it, `NoOpCrashReporter` and the no-op tracker are bound and nothing is sent (`di/DiagnosticsModule`, `di/AnalyticsModule`). Both are **optional, and off until the user opts in**. The manifest denies collection until the stored choice is read.
+Only built with `google-services.json`. Without it, `NoOpCrashReporter` is bound and nothing is sent (`di/DiagnosticsModule`). Crash reporting is **optional, and off until the user opts in**. The manifest denies collection until the stored choice is read. Firebase Analytics and its marketing-measurement consent were removed in #204.
 
 | Data | Code | Gate |
 | ---- | ---- | ---- |
@@ -14,14 +14,9 @@ Only built with `google-services.json`. Without it, `NoOpCrashReporter` and the 
 | Diagnostics: non-fatal failure reports, and coarse state keys (recording on or off, premium, billing resolved, upload mode, Drive connected, segment-count bucket) | `diagnostics/CrashContextKeys`, the `CrashReporter.recordNonFatal` call sites listed in CLAUDE.md (#129) | Diagnostics consent |
 | Diagnostics: breadcrumb log lines sent with each report (sync gate state, an upload attempt's HTTP status or exception class, a non-fatal's constant context), scrubbed by `CrashReportSanitizer` | `crashReporter.log` in `data/cloud/CloudSyncManager`, `data/cloud/SavedRecordingUploader`, `diagnostics/CrashlyticsCrashReporter` | Diagnostics consent |
 | Collected automatically by the Crashlytics SDK with every report: device model, OS version, app version, orientation, free memory and disk | Crashlytics SDK, no app code | Diagnostics consent |
-| App interactions: `recording_started`, `recording_saved`, `drive_connected`, `upload_mode_changed`, `begin_checkout`, with flag, bucket and setting parameters only (first-time flags, duration bucket, network type, upload mode, plan, trial) | `analytics/AnalyticsEvent`, `analytics/Analytics` | Marketing measurement consent: `AnalyticsConsentGate` |
-| Collected automatically by the Firebase Analytics SDK: `first_open`, `session_start`, `screen_view`, `user_engagement`, plus device model, OS version, app version and an IP-derived country or region | Firebase Analytics SDK, no app code | Marketing measurement consent |
-| User properties: upload mode, premium, Drive connected | `analytics/AnalyticsUserProperties` | Marketing measurement consent |
-| Purchase history: `in_app_purchase`, collected by Firebase itself once it is linked to Play | Firebase Analytics SDK, no app code | Marketing measurement consent |
-| Device or other IDs, for diagnostics: Crashlytics' installation UUID and the Firebase installation ID, sent with every crash and non-fatal report | Crashlytics SDK, behind `diagnostics/CrashlyticsCrashReporter` | Diagnostics consent, independently of marketing measurement |
-| Device or other IDs, for analytics: the Firebase installation ID, and the advertising ID (`AD_ID` permission, merged in from the Analytics SDK) | Firebase Analytics SDK | Marketing measurement consent. `ad_storage` stays denied without it, which withholds the advertising ID. `ad_personalization` is denied in every state (#155). |
+| Device or other IDs, for diagnostics: Crashlytics' installation UUID and the Firebase installation ID, sent with every crash and non-fatal report | Crashlytics SDK, behind `diagnostics/CrashlyticsCrashReporter` | Diagnostics consent |
 
-What is never sent: recording names, URIs, paths, exact durations or timestamps, account email, Drive ids. `setUserId` is never called.
+What is never sent: recording names, URIs, paths, exact durations or timestamps, account email, Drive ids. `setUserId` is never called, and the advertising ID is never read.
 
 ## Leaves the device, to the user's own Google Drive
 
@@ -52,4 +47,4 @@ Premium only (`SubscriptionGate`), and only after the user connects Drive. The a
 
 ## Permissions
 
-`RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS`, `INTERNET`, `ACCESS_NETWORK_STATE` and `WAKE_LOCK` are declared in `app/src/main/AndroidManifest.xml`. `com.google.android.gms.permission.AD_ID` is merged in from the Firebase Analytics SDK (#130), and `com.android.vending.BILLING` from Play Billing. The release build's merged manifest (`app/build/intermediates/merged_manifest/release/`) is the authority on what else libraries merge in.
+`RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS`, `INTERNET`, `ACCESS_NETWORK_STATE` and `WAKE_LOCK` are declared in `app/src/main/AndroidManifest.xml`. `com.android.vending.BILLING` is merged in from Play Billing. `com.google.android.gms.permission.AD_ID` is not: it came from the Firebase Analytics SDK, removed in #204. The release build's merged manifest (`app/build/intermediates/merged_manifest/release/`) is the authority on what else libraries merge in.

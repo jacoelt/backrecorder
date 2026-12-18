@@ -563,7 +563,6 @@ private fun DriveAccountRow(
 @Composable
 private fun PrivacySection(viewModel: PrivacyViewModel) {
     val diagnostics by viewModel.diagnostics.collectAsState()
-    val marketing by viewModel.marketing.collectAsState()
     val saveFailed by viewModel.saveFailed.collectAsState()
 
     Text(
@@ -577,12 +576,6 @@ private fun PrivacySection(viewModel: PrivacyViewModel) {
         checked = diagnostics,
         onCheckedChange = viewModel::setDiagnostics,
         recommended = true
-    )
-    PrivacyChoiceRow(
-        title = stringResource(R.string.privacy_marketing),
-        description = stringResource(R.string.privacy_marketing_desc),
-        checked = marketing,
-        onCheckedChange = viewModel::setMarketing
     )
     if (saveFailed) {
         Text(

@@ -20,16 +20,6 @@ enum class CloudUploadMode {
 }
 
 /**
- * What analytics reports as a first occurrence (#130). Kept here rather than derived from the
- * database, which a `pm clear` or a reinstall empties.
- */
-enum class Milestone(internal val key: Preferences.Key<Boolean>) {
-    RECORDING_STARTED(booleanPreferencesKey("milestone_recording_started")),
-    RECORDING_SAVED(booleanPreferencesKey("milestone_recording_saved")),
-    DRIVE_CONNECTED(booleanPreferencesKey("milestone_drive_connected"))
-}
-
-/**
  * How the last recording ended (#239). Distinct from `wasRecordingBeforeShutdown`, which a failed
  * start clears so crash recovery does not repeat it: that flag says whether to restart, this one
  * says whether the user chose to stop.
@@ -59,7 +49,6 @@ class AppPreferences @Inject constructor(
         private val KEY_DRIVE_ACCOUNT_EMAIL = stringPreferencesKey("drive_account_email")
         private val KEY_PRIVACY_CHOICES_MADE = booleanPreferencesKey("privacy_choices_made")
         private val KEY_DIAGNOSTICS_CONSENT = booleanPreferencesKey("diagnostics_consent")
-        private val KEY_MARKETING_CONSENT = booleanPreferencesKey("marketing_consent")
         private val KEY_KEEP_ALIVE_TIP = stringPreferencesKey("keep_alive_tip")
         private val KEY_RECORDING_STOP_REASON = stringPreferencesKey("recording_stop_reason")
         private val KEY_EXPIRY_WARNING_POSTED = booleanPreferencesKey("expiry_warning_posted")
@@ -134,18 +123,14 @@ class AppPreferences @Inject constructor(
     val diagnosticsConsent: Flow<Boolean> = context.dataStore.data
         .map { it[KEY_DIAGNOSTICS_CONSENT] ?: false }
 
-    val marketingConsent: Flow<Boolean> = context.dataStore.data
-        .map { it[KEY_MARKETING_CONSENT] ?: false }
-
     suspend fun setDisclaimerAccepted(accepted: Boolean) {
         context.dataStore.edit { it[KEY_DISCLAIMER_ACCEPTED] = accepted }
     }
 
     /** One edit, so the step is never recorded as answered without the answers themselves. */
-    suspend fun setPrivacyChoices(diagnostics: Boolean, marketing: Boolean) {
+    suspend fun setPrivacyChoices(diagnostics: Boolean) {
         context.dataStore.edit {
             it[KEY_DIAGNOSTICS_CONSENT] = diagnostics
-            it[KEY_MARKETING_CONSENT] = marketing
             it[KEY_PRIVACY_CHOICES_MADE] = true
         }
     }
@@ -156,20 +141,6 @@ class AppPreferences @Inject constructor(
 
     suspend fun setDiagnosticsConsent(consent: Boolean) {
         context.dataStore.edit { it[KEY_DIAGNOSTICS_CONSENT] = consent }
-    }
-
-    suspend fun setMarketingConsent(consent: Boolean) {
-        context.dataStore.edit { it[KEY_MARKETING_CONSENT] = consent }
-    }
-
-    /** True exactly once per install for each [milestone]: the read and the write are one edit. */
-    suspend fun claimMilestone(milestone: Milestone): Boolean {
-        var first = false
-        context.dataStore.edit {
-            first = it[milestone.key] != true
-            it[milestone.key] = true
-        }
-        return first
     }
 
     suspend fun setCloudUploadMode(mode: CloudUploadMode) {

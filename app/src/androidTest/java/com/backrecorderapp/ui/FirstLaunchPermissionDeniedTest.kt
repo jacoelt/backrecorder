@@ -146,11 +146,10 @@ class FirstLaunchPermissionDeniedTest {
         // belongs in a manual pass; what is checked above is that nothing is broken or occluded.
     }
 
-    /** Continue with untouched switches saves both as off; the step navigates only after the write. */
+    /** Continue with the switch untouched saves diagnostics off; the step navigates only after the write. */
     private fun assertPrivacyDefaultsPersisted() = runBlocking {
         assertTrue(appPreferences.privacyChoicesMade.first())
         assertFalse(appPreferences.diagnosticsConsent.first())
-        assertFalse(appPreferences.marketingConsent.first())
     }
 
     private fun isGranted(permission: String): Boolean =
