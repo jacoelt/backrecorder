@@ -538,12 +538,8 @@ class MainViewModel @Inject constructor(
                 // recorded data — SAF creates a 0-byte file as soon as the picker
                 // returns a URI, and the save would then fail on an empty selection
                 // leaving that empty file behind (issue #23).
-                val endTime = if (state.isRecording && state.selectionEndTime >= state.bufferEndTime) {
-                    System.currentTimeMillis()
-                } else {
-                    state.selectionEndTime
-                }
-                val segments = segmentManager.getSegmentsInRange(state.selectionStartTime, endTime)
+                val (startTime, endTime) = saveRange(state)
+                val segments = segmentManager.getSegmentsInRange(startTime, endTime)
                 if (segments.isEmpty()) {
                     _uiState.value = _uiState.value.copy(
                         errorMessage = "No recorded data found for the selected time range"
@@ -551,10 +547,7 @@ class MainViewModel @Inject constructor(
                     return@launch
                 }
 
-                val gateResult = subscriptionGate.checkSaveAccess(
-                    state.selectionStartTime,
-                    state.selectionEndTime
-                )
+                val gateResult = subscriptionGate.checkSaveAccess(startTime, endTime)
                 when (gateResult) {
                     is GateResult.Allowed -> {
                         pickerRequested = true
@@ -635,22 +628,30 @@ class MainViewModel @Inject constructor(
             return
         }
         val state = _uiState.value
-
-        // When recording is active and the selection end is at the buffer edge,
-        // snap to current wall-clock time so the in-progress segment is included.
-        // bufferEndTime trails the clock by up to one live waveform tick; without this
-        // the most recent audio would be silently excluded.
-        val endTime = if (state.isRecording && state.selectionEndTime >= state.bufferEndTime) {
-            System.currentTimeMillis()
-        } else {
-            state.selectionEndTime
-        }
+        val (startTime, endTime) = saveRange(state)
 
         _uiState.value = state.copy(errorMessage = null, successMessage = null)
-        if (!saveCoordinator.save(claim, state.selectionStartTime, endTime, outputUri)) {
+        if (!saveCoordinator.save(claim, startTime, endTime, outputUri)) {
             saveCoordinator.release(claim)
             saveCoordinator.discardPickerResult(outputUri)
         }
+    }
+
+    /**
+     * When recording is active and the selection end is at the buffer edge, the end snaps to the
+     * wall clock so the in-progress segment is included: bufferEndTime trails the clock by up to
+     * one live waveform tick. The start moves by the same amount (#197) — with the picker open the
+     * screen is stopped and the window slides only at rotations, so the stored start can be a
+     * minute stale, past the free gate's grace.
+     */
+    private fun saveRange(state: MainUiState): Pair<Long, Long> {
+        if (!state.isRecording || state.selectionEndTime < state.bufferEndTime) {
+            return state.selectionStartTime to state.selectionEndTime
+        }
+        val now = System.currentTimeMillis()
+        val start = (state.selectionStartTime + now - state.selectionEndTime)
+            .coerceAtLeast(state.bufferStartTime)
+        return start to now
     }
 
     override fun onCleared() {

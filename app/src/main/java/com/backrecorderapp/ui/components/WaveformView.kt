@@ -187,7 +187,7 @@ fun WaveformView(
                         text = if (selectionFollowsLive) {
                             stringResource(R.string.waveform_selection_following_live, duration)
                         } else {
-                            "Selected: $duration"
+                            stringResource(R.string.waveform_selection_length, duration)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = handleColor
