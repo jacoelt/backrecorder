@@ -12,7 +12,6 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
-import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.diagnostics.CrashReporter
 import kotlinx.coroutines.CancellationException
@@ -40,8 +39,7 @@ import kotlin.coroutines.resume
 class PlayBillingRepository @Inject constructor(
     clientFactory: BillingClientFactory,
     @ApplicationScope private val appScope: CoroutineScope,
-    private val crashReporter: CrashReporter,
-    private val analytics: Analytics
+    private val crashReporter: CrashReporter
 ) : BillingRepository, PurchasesUpdatedListener {
 
     companion object {
@@ -677,7 +675,6 @@ class PlayBillingRepository @Inject constructor(
         // and no sheet is ever shown. Hence the withContext above.
         val result = billingClient.launchBillingFlow(activity, flowParams)
         if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-            analytics.checkoutBegun(offer.plan, offer.trial)
             null
         } else {
             reportFailure(

@@ -6,7 +6,6 @@ import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.billing.PlanQuery
 import com.backrecorderapp.data.billing.PurchaseFailure
@@ -97,8 +96,7 @@ class SettingsViewModel @Inject constructor(
     private val subscriptionGate: SubscriptionGate,
     private val cloudSyncManager: CloudSyncManager,
     private val driveAuthManager: DriveAuthManager,
-    private val complimentaryAccessStore: ComplimentaryAccessStore,
-    private val analytics: Analytics
+    private val complimentaryAccessStore: ComplimentaryAccessStore
 ) : ViewModel() {
 
     companion object {
@@ -281,9 +279,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private suspend fun persistChosenUploadMode(mode: CloudUploadMode) {
-        val previous = appPreferences.cloudUploadMode.first()
         appPreferences.setCloudUploadMode(mode)
-        if (mode != previous) analytics.uploadModeChanged(mode)
     }
 
     fun connectDrive() {
@@ -394,7 +390,6 @@ class SettingsViewModel @Inject constructor(
     private suspend fun onDriveConnected() {
         appPreferences.setDriveDisconnected(false)
         cloudSyncManager.onAuthorizationRestored()
-        analytics.driveConnected()
     }
 
     /**

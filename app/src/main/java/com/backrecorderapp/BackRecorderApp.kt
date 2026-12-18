@@ -2,8 +2,6 @@ package com.backrecorderapp
 
 import android.app.Application
 import android.util.Log
-import com.backrecorderapp.analytics.AnalyticsConsentGate
-import com.backrecorderapp.analytics.AnalyticsUserProperties
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.cloud.CloudSyncManager
 import com.backrecorderapp.data.cloud.DriveAuthManager
@@ -33,8 +31,6 @@ class BackRecorderApp : Application() {
     @Inject lateinit var appPreferences: AppPreferences
     @Inject lateinit var diagnosticsConsentGate: DiagnosticsConsentGate
     @Inject lateinit var crashContextKeys: CrashContextKeys
-    @Inject lateinit var analyticsConsentGate: AnalyticsConsentGate
-    @Inject lateinit var analyticsUserProperties: AnalyticsUserProperties
     @Inject lateinit var segmentManager: SegmentManager
     @Inject lateinit var retentionScheduler: RetentionScheduler
 
@@ -52,8 +48,6 @@ class BackRecorderApp : Application() {
         super.onCreate()
         diagnosticsConsentGate.start()
         crashContextKeys.start()
-        analyticsConsentGate.start()
-        analyticsUserProperties.start()
         NotificationChannels.createAll(this)
         billingRepository.connect()
         cleanUpLeftoverSegments()

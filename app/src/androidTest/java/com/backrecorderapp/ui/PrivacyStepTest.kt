@@ -16,7 +16,6 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,9 +24,8 @@ import org.junit.runner.RunWith
 import javax.inject.Inject
 
 /**
- * The privacy step's "Allow diagnostics & continue" (#152) keeps a marketing choice the user made,
- * and a rotation in between neither resets the switches nor leaves the buttons dead. "Continue"
- * saves a changed switch as shown, which only the composable's handler decides.
+ * The privacy step keeps its switch across a rotation and "Continue" saves it exactly as shown;
+ * "Allow diagnostics & continue" (#152) saves it on even when the switch was left off.
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
@@ -65,17 +63,29 @@ class PrivacyStepTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun allowAfterTurningMarketingOnAndRotatingSavesBothAsOn() {
+    fun continueAfterTurningDiagnosticsOnAndRotatingSavesItAsOn() {
         FirstLaunchScreens.awaitPrivacyStep(composeRule)
         diagnosticsSwitch().assertIsOff()
-        marketingSwitch().assertIsOff()
 
-        marketingSwitch().performClick()
+        diagnosticsSwitch().performClick()
         composeRule.activityRule.scenario.recreate()
 
         FirstLaunchScreens.awaitPrivacyStep(composeRule)
+        diagnosticsSwitch().assertIsOn()
+
+        FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
+        FirstLaunchScreens.awaitMainScreen(composeRule)
+
+        runBlocking {
+            assertTrue(appPreferences.privacyChoicesMade.first())
+            assertTrue(appPreferences.diagnosticsConsent.first())
+        }
+    }
+
+    @Test
+    fun allowWithTheSwitchOffSavesDiagnosticsOn() {
+        FirstLaunchScreens.awaitPrivacyStep(composeRule)
         diagnosticsSwitch().assertIsOff()
-        marketingSwitch().assertIsOn()
 
         FirstLaunchScreens.allowDiagnosticsAndContinue(composeRule)
         FirstLaunchScreens.awaitMainScreen(composeRule)
@@ -83,28 +93,10 @@ class PrivacyStepTest {
         runBlocking {
             assertTrue(appPreferences.privacyChoicesMade.first())
             assertTrue(appPreferences.diagnosticsConsent.first())
-            assertTrue(appPreferences.marketingConsent.first())
-        }
-    }
-
-    @Test
-    fun continueSavesTheSwitchesExactlyAsShown() {
-        FirstLaunchScreens.awaitPrivacyStep(composeRule)
-        marketingSwitch().performClick()
-
-        FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
-        FirstLaunchScreens.awaitMainScreen(composeRule)
-
-        runBlocking {
-            assertTrue(appPreferences.privacyChoicesMade.first())
-            assertFalse(appPreferences.diagnosticsConsent.first())
-            assertTrue(appPreferences.marketingConsent.first())
         }
     }
 
     private fun diagnosticsSwitch() = switchTitled(R.string.privacy_diagnostics)
-
-    private fun marketingSwitch() = switchTitled(R.string.privacy_marketing)
 
     private fun switchTitled(title: Int) =
         composeRule.onNode(hasText(composeRule.activity.getString(title)) and isToggleable())

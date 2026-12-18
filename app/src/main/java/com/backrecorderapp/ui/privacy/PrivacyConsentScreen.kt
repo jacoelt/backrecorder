@@ -18,9 +18,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,12 +38,14 @@ fun PrivacyConsentScreen(
     onDone: () -> Unit,
     viewModel: PrivacyViewModel = hiltViewModel()
 ) {
-    // Local until Continue: the step is answered as a pair, and a rotation must not reset a switch.
+    // Local until Continue, and saveable so a rotation does not reset the switch.
     var diagnostics by rememberSaveable { mutableStateOf(false) }
-    var marketing by rememberSaveable { mutableStateOf(false) }
-    // Not saveable: the save and the navigation it ends in belong to the composition that tapped,
-    // so a recreated screen restoring a non-null answer would hold both buttons disabled for good.
-    var saving by remember { mutableStateOf<PrivacyAnswer?>(null) }
+    val saving by viewModel.answering.collectAsState()
+    val answered by viewModel.answered.collectAsState()
+
+    LaunchedEffect(answered) {
+        if (answered) onDone()
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -77,12 +80,6 @@ fun PrivacyConsentScreen(
                     onCheckedChange = { diagnostics = it },
                     recommended = true
                 )
-                PrivacyChoiceRow(
-                    title = stringResource(R.string.privacy_marketing),
-                    description = stringResource(R.string.privacy_marketing_desc),
-                    checked = marketing,
-                    onCheckedChange = { marketing = it }
-                )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = stringResource(R.string.privacy_change_later),
@@ -93,7 +90,7 @@ fun PrivacyConsentScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
             val savingDescription = stringResource(R.string.privacy_saving)
-            // Primary and secondary as #152 specifies, but the same size and width, the switches
+            // Primary and secondary as #152 specifies, but the same size and width, the switch
             // still off and declining still one tap: that parity is what keeps the consent valid
             // under GDPR, so Continue must not be demoted further.
             BusyButton(
@@ -101,10 +98,7 @@ fun PrivacyConsentScreen(
                 enabled = saving == null,
                 text = stringResource(R.string.privacy_allow_diagnostics_continue),
                 busyStateDescription = savingDescription,
-                onClick = {
-                    saving = PrivacyAnswer.ALLOW_DIAGNOSTICS
-                    viewModel.allowDiagnosticsAndContinue(marketing, onSaved = onDone)
-                },
+                onClick = viewModel::allowDiagnosticsAndContinue,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -113,18 +107,13 @@ fun PrivacyConsentScreen(
                 enabled = saving == null,
                 text = stringResource(R.string.privacy_continue),
                 busyStateDescription = savingDescription,
-                onClick = {
-                    saving = PrivacyAnswer.AS_SHOWN
-                    viewModel.saveChoices(diagnostics, marketing, onSaved = onDone)
-                },
+                onClick = { viewModel.saveChoices(diagnostics) },
                 modifier = Modifier.fillMaxWidth(),
                 outlined = true
             )
         }
     }
 }
-
-private enum class PrivacyAnswer { ALLOW_DIAGNOSTICS, AS_SHOWN }
 
 @Composable
 fun PrivacyChoiceRow(

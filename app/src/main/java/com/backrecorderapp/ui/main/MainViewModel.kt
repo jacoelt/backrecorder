@@ -6,7 +6,6 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.cloud.CloudSyncManager
 import com.backrecorderapp.data.cloud.SavedRecordingUploader
@@ -169,7 +168,6 @@ class MainViewModel @Inject constructor(
     private val savedRecordingUploader: SavedRecordingUploader,
     private val billingRepository: BillingRepository,
     private val subscriptionGate: SubscriptionGate,
-    private val analytics: Analytics,
     private val crashReporter: CrashReporter,
     private val liveWaveform: LiveWaveform,
     private val expiringAudioRequest: ExpiringAudioRequest,
@@ -666,7 +664,6 @@ class MainViewModel @Inject constructor(
             } else {
                 writePreference("recovery flag") { appPreferences.setWasRecordingBeforeShutdown(true) }
                 RecordingService.start(context)
-                analytics.recordingStarted()
                 writePreference("keep-alive tip") { appPreferences.raiseKeepAliveTipOnce() }
             }
         }

@@ -1,7 +1,6 @@
 package com.backrecorderapp.ui.main
 
 import android.content.Context
-import com.backrecorderapp.analytics.Analytics
 import com.backrecorderapp.data.cloud.CloudSyncManager
 import com.backrecorderapp.data.cloud.SavedRecordingUploader
 import com.backrecorderapp.data.db.SegmentEntity
@@ -552,7 +551,6 @@ class MainViewModelWaveformTest {
         every { cloudSyncManager.recoveryMessage } returns MutableStateFlow(null)
         val uploader = mockk<SavedRecordingUploader>(relaxed = true)
         every { uploader.uploadFailures } returns MutableSharedFlow()
-        val analytics = mockk<Analytics>(relaxed = true)
         return MainViewModel(
             context,
             segmentManager,
@@ -562,7 +560,6 @@ class MainViewModelWaveformTest {
                 saveRecordingUseCase,
                 mockk(relaxed = true),
                 NoOpCrashReporter,
-                analytics,
                 CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
                 UnconfinedTestDispatcher()
             ),
@@ -571,7 +568,6 @@ class MainViewModelWaveformTest {
             uploader,
             mockk(relaxed = true),
             subscriptionGate,
-            analytics,
             NoOpCrashReporter,
             liveWaveform,
             ExpiringAudioRequest(),
