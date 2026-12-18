@@ -52,9 +52,9 @@ class PrivacyViewModel @Inject constructor(
      * not hold the user on this screen, and since the choice defaults to off, the failure leaves
      * nothing collected — only the step, asked again on the next launch.
      */
-    private fun answer(answer: PrivacyAnswer, diagnostics: Boolean) {
+    private fun answer(choice: PrivacyAnswer, diagnostics: Boolean) {
         if (_answering.value != null) return
-        _answering.value = answer
+        _answering.value = choice
         viewModelScope.launch {
             write { consentRepository.saveChoices(diagnostics) }
             _answered.value = true

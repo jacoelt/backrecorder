@@ -83,8 +83,12 @@ fun NavGraph() {
         composable(Routes.PRIVACY_CONSENT) {
             PrivacyConsentScreen(
                 onDone = {
-                    navController.navigate(Routes.MAIN) {
-                        popUpTo(Routes.PRIVACY_CONSENT) { inclusive = true }
+                    // The same write flips the start destination to MAIN, and a graph rebuilt in that
+                    // frame has already left this step: navigating again would stack a second MAIN.
+                    if (navController.currentDestination?.route == Routes.PRIVACY_CONSENT) {
+                        navController.navigate(Routes.MAIN) {
+                            popUpTo(Routes.PRIVACY_CONSENT) { inclusive = true }
+                        }
                     }
                 }
             )

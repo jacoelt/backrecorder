@@ -432,9 +432,7 @@ class PlayBillingRepository @Inject constructor(
     private sealed interface Prepared {
         data class Offer(
             val details: ProductDetails,
-            val offerToken: String,
-            val plan: BillingPeriod,
-            val trial: Boolean
+            val offerToken: String
         ) : Prepared
         data class Unavailable(val failure: PurchaseFailure) : Prepared
     }
@@ -463,12 +461,7 @@ class PlayBillingRepository @Inject constructor(
                 )
             )
 
-        return Prepared.Offer(
-            details,
-            offer.offerToken,
-            plan.period,
-            trial = offer.freeTrialPhase() != null
-        )
+        return Prepared.Offer(details, offer.offerToken)
     }
 
     /** Connects if needed and asks Play for the product, retrying once over a dropped binding. */
