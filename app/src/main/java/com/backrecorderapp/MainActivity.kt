@@ -1,5 +1,6 @@
 package com.backrecorderapp
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,6 +49,11 @@ class MainActivity : ComponentActivity() {
         when (intent?.action) {
             ACTION_SELECT_EXPIRING_AUDIO -> expiringAudioRequest.request()
             ACTION_RESUME_RECORDING -> {
+                // This activity is exported, so any app can send the action; only our own notice,
+                // still on screen, can be the tap that asked to start the microphone.
+                val offered = getSystemService(NotificationManager::class.java).activeNotifications
+                    .any { it.id == RECORDING_INTERRUPTED_NOTIFICATION_ID }
+                if (!offered) return
                 // An action button, unlike the content tap, does not auto-cancel its notification.
                 NotificationManagerCompat.from(this).cancel(RECORDING_INTERRUPTED_NOTIFICATION_ID)
                 resumeRecordingRequest.request()

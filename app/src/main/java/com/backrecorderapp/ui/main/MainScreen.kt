@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.backrecorderapp.R
 import com.backrecorderapp.domain.BlockReason
+import com.backrecorderapp.service.RecordingService
 import com.backrecorderapp.ui.components.PlanChooserDialog
 import com.backrecorderapp.ui.components.UpgradeButton
 import com.backrecorderapp.ui.components.WaveformView
@@ -178,7 +179,8 @@ fun MainScreen(
         if (!resumeRequested) return@LaunchedEffect
         lifecycleOwner.lifecycle.runOnceWhileStarted {
             viewModel.consumeResumeRecordingRequest()
-            if (!viewModel.uiState.value.isRecording) startRecording()
+            // Not uiState: a view model created by this very tap reads false until segments load.
+            if (!RecordingService.isRunning.value) startRecording()
         }
     }
 

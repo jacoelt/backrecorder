@@ -23,6 +23,12 @@ fun notifyRecordingInterruptedByReboot(context: Context) {
     }
 
     val resume = mainActivityPendingIntent(context, RESUME_REQUEST_CODE, ACTION_RESUME_RECORDING)
+    // That a recording was running is not for the lock screen.
+    val publicVersion = NotificationCompat.Builder(context, BackRecorderApp.RECOVERY_CHANNEL_ID)
+        .setContentTitle(context.getString(R.string.notification_recording_failed_title))
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentIntent(mainActivityPendingIntent(context))
+        .build()
     val notification = NotificationCompat.Builder(context, BackRecorderApp.RECOVERY_CHANNEL_ID)
         .setContentTitle(context.getString(R.string.recording_interrupted_title))
         .setContentText(context.getString(R.string.recording_interrupted_text))
@@ -31,6 +37,8 @@ fun notifyRecordingInterruptedByReboot(context: Context) {
         .setContentIntent(mainActivityPendingIntent(context))
         .addAction(0, context.getString(R.string.recording_interrupted_resume), resume)
         .setAutoCancel(true)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(publicVersion)
         .build()
 
     runCatching {
