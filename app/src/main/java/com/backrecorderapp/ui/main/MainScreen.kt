@@ -117,6 +117,23 @@ fun MainScreen(
         }
     }
 
+    val startRecording = {
+        val permsNeeded = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permsNeeded.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        val allGranted = permsNeeded.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+
+        if (allGranted) {
+            viewModel.toggleRecording()
+        } else {
+            permissionLauncher.launch(permsNeeded.toTypedArray())
+        }
+    }
+
     // File picker launcher
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/mp4")
@@ -151,6 +168,17 @@ fun MainScreen(
         lifecycleOwner.lifecycle.runOnceWhileStarted {
             snackbarHostState.showSnackbar(error.text)
             viewModel.dismissCloudUploadError()
+        }
+    }
+
+    // Only while started: a microphone service started from a stopped activity is the silent
+    // recording a reboot restart produced (#244).
+    val resumeRequested by viewModel.resumeRecordingRequested.collectAsState()
+    LaunchedEffect(resumeRequested, lifecycleOwner) {
+        if (!resumeRequested) return@LaunchedEffect
+        lifecycleOwner.lifecycle.runOnceWhileStarted {
+            viewModel.consumeResumeRecordingRequest()
+            if (!viewModel.uiState.value.isRecording) startRecording()
         }
     }
 
@@ -299,21 +327,7 @@ fun MainScreen(
                     if (state.isRecording) {
                         viewModel.toggleRecording()
                     } else {
-                        // Check permissions
-                        val permsNeeded = mutableListOf(Manifest.permission.RECORD_AUDIO)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            permsNeeded.add(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-
-                        val allGranted = permsNeeded.all {
-                            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-                        }
-
-                        if (allGranted) {
-                            viewModel.toggleRecording()
-                        } else {
-                            permissionLauncher.launch(permsNeeded.toTypedArray())
-                        }
+                        startRecording()
                     }
                 },
                 colors = recordButtonColors(state.isRecording, MaterialTheme.colorScheme).let {

@@ -5,9 +5,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.app.NotificationManagerCompat
 import com.backrecorderapp.data.billing.BillingRepository
+import com.backrecorderapp.notification.ACTION_RESUME_RECORDING
 import com.backrecorderapp.notification.ACTION_SELECT_EXPIRING_AUDIO
+import com.backrecorderapp.notification.RECORDING_INTERRUPTED_NOTIFICATION_ID
 import com.backrecorderapp.retention.ExpiringAudioRequest
+import com.backrecorderapp.service.ResumeRecordingRequest
 import com.backrecorderapp.ui.navigation.NavGraph
 import com.backrecorderapp.ui.theme.BackRecorderTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -18,6 +22,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var billingRepository: BillingRepository
     @Inject lateinit var expiringAudioRequest: ExpiringAudioRequest
+    @Inject lateinit var resumeRecordingRequest: ResumeRecordingRequest
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +44,15 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         // Recents relaunches a dead task with the intent that started it, long after the tap.
         val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (intent?.action == ACTION_SELECT_EXPIRING_AUDIO && !fromHistory) expiringAudioRequest.request()
+        if (fromHistory) return
+        when (intent?.action) {
+            ACTION_SELECT_EXPIRING_AUDIO -> expiringAudioRequest.request()
+            ACTION_RESUME_RECORDING -> {
+                // An action button, unlike the content tap, does not auto-cancel its notification.
+                NotificationManagerCompat.from(this).cancel(RECORDING_INTERRUPTED_NOTIFICATION_ID)
+                resumeRecordingRequest.request()
+            }
+        }
     }
 
     // A subscription changed in the Play Store is invisible to a process that already resolved
