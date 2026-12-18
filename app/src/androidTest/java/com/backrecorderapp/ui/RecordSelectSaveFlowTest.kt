@@ -298,6 +298,12 @@ class RecordSelectSaveFlowTest {
         // ---- the end handle must reach the currently-recording minute ---------------------------
         // Dragged to the right edge the ceil overshoots the buffer, so the clamp to bufferEndTime
         // decides — and bufferEndTime sits inside the live segment, past the last complete minute.
+        // Once the end is back on the edge the start slides until the save, eating history audio,
+        // so the live segment must already span all its fed audio by then: the save trims it at
+        // its own wall-clock length, and only then is the live share a known quantity.
+        while (System.currentTimeMillis() - liveSegmentStart < LIVE_FEED_MS + LIVE_SPAN_SLACK_MS) {
+            Thread.sleep(100)
+        }
         val followSince = System.currentTimeMillis()
         dragHandle(
             isStart = false,
@@ -406,17 +412,27 @@ class RecordSelectSaveFlowTest {
         // ---- what landed on disk -----------------------------------------------------------------
         assertTrue("Nothing was written to the picked destination", savedFile.length() > 0)
         val savedAudioUs = lastAudioSampleUs(savedFile)
-        // All the history under the selection could contribute, at most: the slid start trims
-        // the first segment from an offset at least as far as the filename's whole seconds say.
-        val historyOnlyMaxUs = 1000L * (
-            FOLLOWED_START_FEED_MS - startSlideMs +
-                (EXPECTED_COVERED_HISTORY_SEGMENTS - 1) * HISTORY_FEED_MS
+        // The save takes its start when the picker answers, so the slid start trims the first
+        // segment from somewhere between the filename's slide and the whole follow time. History
+        // alone reaches at most the first; with the live segment the clip reaches at least the
+        // second, less a frame per joined file.
+        val historyAudioMs = (EXPECTED_COVERED_HISTORY_SEGMENTS - 1) * HISTORY_FEED_MS
+        val historyOnlyMaxUs = 1000L * (FOLLOWED_START_FEED_MS - startSlideMs + historyAudioMs)
+        val withLiveMinUs = 1000L * (
+            FOLLOWED_START_FEED_MS - (followedMs + SAVE_START_LAG_MS) + historyAudioMs +
+                LIVE_FEED_MS - CONCATENATION_LOSS_MS
             )
+        assertTrue(
+            "The run took ${followedMs}ms from the last drag to the picker, too long for the clip " +
+                "length to tell a save with the live segment ($withLiveMinUs us at least) from " +
+                "one without it ($historyOnlyMaxUs us at most)",
+            withLiveMinUs > historyOnlyMaxUs
+        )
         assertTrue(
             "Saved clip holds only ${savedAudioUs}us against ${historyOnlyMaxUs}us of history — " +
                 "too short to contain the live segment, so the final in-progress minute was not " +
                 "flushed into the save",
-            savedAudioUs >= historyOnlyMaxUs + LIVE_PRESENCE_MARGIN_US
+            savedAudioUs > (historyOnlyMaxUs + withLiveMinUs) / 2
         )
 
         // ---- and plain stop still works -------------------------------------------------------------
@@ -765,7 +781,16 @@ class RecordSelectSaveFlowTest {
         const val WAVEFORM_BODY_HEIGHT_DP = 150
 
         const val HISTORY_FEED_MS = 400L
-        const val LIVE_FEED_MS = 5_000L
+        const val LIVE_FEED_MS = 10_000L
+
+        /** Clear of the live segment's fed audio before the last drag, so the save keeps all of it. */
+        const val LIVE_SPAN_SLACK_MS = 1_000L
+
+        /** How much later than the picker's launch the save can take its start. */
+        const val SAVE_START_LAG_MS = 1_000L
+
+        /** About one AAC frame (≤64 ms) lost per joined file, plus the trim's boundary frames. */
+        const val CONCATENATION_LOSS_MS = 1_000L
 
         /**
          * Audio under the selection's first segment, for its start to slide into while the
@@ -773,15 +798,6 @@ class RecordSelectSaveFlowTest {
          */
         const val FOLLOWED_START_FEED_MS = 50_000L
         const val WAVEFORM_SAMPLES = 50
-
-        /**
-         * How far past the history's most the saved clip must reach. The live segment adds up to
-         * [LIVE_FEED_MS]; the history can come out about 2 s shorter than counted, because the
-         * filename reads the slid start in whole seconds, the save takes its start a moment after
-         * the picker opens, and concatenation drops about one AAC frame (≤64 ms) per joined file.
-         * The bound sits between the two; if it flakes, widen [LIVE_FEED_MS], not this.
-         */
-        const val LIVE_PRESENCE_MARGIN_US = 2_500_000L
 
         /** A real finalize never lands exactly on the next segment's start either. */
         const val SEGMENT_GAP_MS = 100L
