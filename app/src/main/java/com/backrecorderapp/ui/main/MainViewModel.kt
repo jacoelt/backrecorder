@@ -34,6 +34,7 @@ import com.backrecorderapp.retention.RetentionPlan
 import com.backrecorderapp.service.LiveSegmentWaveform
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
+import com.backrecorderapp.service.ResumeRecordingRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -171,7 +172,8 @@ class MainViewModel @Inject constructor(
     private val analytics: Analytics,
     private val crashReporter: CrashReporter,
     private val liveWaveform: LiveWaveform,
-    private val expiringAudioRequest: ExpiringAudioRequest
+    private val expiringAudioRequest: ExpiringAudioRequest,
+    private val resumeRecordingRequest: ResumeRecordingRequest
 ) : ViewModel() {
 
     /**
@@ -647,6 +649,11 @@ class MainViewModel @Inject constructor(
 
     private fun followsLiveEdge(state: MainUiState, selectionEnd: Long): Boolean =
         state.isRecording && edgeWasLive && selectionEnd >= state.bufferEndTime
+
+    /** A "Resume recording" tap after a reboot (#244), for the screen to run its own start path. */
+    val resumeRecordingRequested: StateFlow<Boolean> = resumeRecordingRequest.pending
+
+    fun consumeResumeRecordingRequest() = resumeRecordingRequest.consume()
 
     fun toggleRecording() {
         viewModelScope.launch {

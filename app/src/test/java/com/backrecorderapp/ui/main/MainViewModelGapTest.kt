@@ -12,6 +12,7 @@ import com.backrecorderapp.domain.SaveCoordinator
 import com.backrecorderapp.retention.ExpiringAudioRequest
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
+import com.backrecorderapp.service.ResumeRecordingRequest
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -240,7 +241,8 @@ class MainViewModelGapTest {
             analytics,
             NoOpCrashReporter,
             liveWaveform,
-            expiringAudioRequest
+            expiringAudioRequest,
+            ResumeRecordingRequest()
         )
     }
 }
