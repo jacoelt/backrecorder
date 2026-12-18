@@ -24,6 +24,28 @@ class StagingRetentionTest {
     }
 
     @Test
+    fun `age is measured from the recording, not the upload`() {
+        val recorded = now - 73 * hour
+        val name = "segment_" + java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
+            .withZone(java.time.ZoneId.systemDefault())
+            .format(java.time.Instant.ofEpochMilli(recorded)) + "_id.m4a"
+        val uploadedLate = DriveFileInfo(
+            "late",
+            createdTime = now - hour,
+            recordedTime = minOf(recordedTimeFromName(name) ?: now - hour, now - hour)
+        )
+
+        assertEquals(recorded, recordedTimeFromName(name))
+        assertEquals(listOf("late"), stagingFilesToPrune(listOf(uploadedLate), now).map { it.id })
+    }
+
+    @Test
+    fun `a name that is not a segment's falls back to the upload time`() {
+        assertEquals(null, recordedTimeFromName("notes.txt"))
+        assertEquals(null, recordedTimeFromName(null))
+    }
+
+    @Test
     fun `only the newest 24 hours of segments are kept`() {
         val files = (0 until 1441).map { DriveFileInfo("f$it", now - it * minute) }
         assertEquals(listOf("f1440"), stagingFilesToPrune(files, now).map { it.id })

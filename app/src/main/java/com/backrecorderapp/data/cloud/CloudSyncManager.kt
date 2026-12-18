@@ -61,7 +61,7 @@ class CloudSyncManager @Inject constructor(
          * Uploading is capped per tick so a full 24h backlog (~1440 segments, ~1 GB) drains over
          * several passes instead of one uninterruptible run that ignores every later cancellation
          * and transport change. At 20 per 30s a full backlog still clears in well under two hours,
-         * far inside the 24h eviction horizon.
+         * far inside the 72h age limit.
          */
         private const val MAX_UPLOADS_PER_TICK = 20
 
@@ -345,8 +345,8 @@ class CloudSyncManager @Inject constructor(
 
         // Span and gap use min/max rather than first/last: the list is ordered by Drive, and a
         // single out-of-order entry would otherwise invert the span and force a false recovery.
-        val oldest = staleFiles.minOf { it.createdTime }
-        val newest = staleFiles.maxOf { it.createdTime }
+        val oldest = staleFiles.minOf { it.recordedTime }
+        val newest = staleFiles.maxOf { it.recordedTime }
 
         // Thresholds: more than an hour of audio outside the window, or the newest stale file
         // sitting more than 12h before the window starts.
@@ -442,13 +442,12 @@ internal enum class SyncRefusal {
  * The staging files retention deletes, by the device's two rules (#239), so Drive and the phone
  * never disagree about which minutes exist: older than [SegmentManager.MAX_SEGMENT_AGE_MS], or
  * beyond the newest [SegmentManager.BUFFER_DURATION_MS] of audio. A staging file is one segment,
- * so the second rule counts files. Age is read from `createdTime`, the upload, because a staging
- * listing carries nothing else: a segment is uploaded after it is recorded, so the file can only
- * outlive its device copy by however long the upload waited.
+ * so the second rule counts files. Age is the recording time read from the file's name, as the
+ * issue's rule says: a backlog uploaded days late would otherwise stay up to 72h past its upload.
  */
 internal fun stagingFilesToPrune(files: List<DriveFileInfo>, now: Long): List<DriveFileInfo> {
     val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
     val keepCount = (SegmentManager.BUFFER_DURATION_MS / SegmentManager.SEGMENT_DURATION_MS).toInt()
-    return files.sortedByDescending { it.createdTime }
-        .filterIndexed { index, file -> index >= keepCount || file.createdTime < ageCutoff }
+    return files.sortedByDescending { it.recordedTime }
+        .filterIndexed { index, file -> index >= keepCount || file.recordedTime < ageCutoff }
 }

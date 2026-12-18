@@ -104,7 +104,9 @@
         Temporary files (the rolling buffer of recent audio) are kept for about 3 days at most, and at most the most
         recent 24 hours of recorded audio is kept. On the device, older temporary audio is deleted automatically, even
         while recording is stopped. Copies in the BackRecorder/staging folder of your cloud storage are deleted about
-        3 days after they were uploaded, whenever the app next syncs with your cloud storage.
+        3 days after they were recorded, whenever the app next syncs with your cloud storage. If the app no longer
+        syncs with your cloud storage (for example Drive was disconnected, uploads were turned off, or the app was
+        removed), those copies remain until you delete them via your cloud provider.
         Saved recordings are your own files and are not affected by this.
         Recovery folders the app creates in your cloud storage after a long interruption remain there until you delete them via your cloud provider.
     </p>

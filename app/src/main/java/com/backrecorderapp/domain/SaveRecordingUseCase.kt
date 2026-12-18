@@ -233,8 +233,14 @@ class SaveRecordingUseCase @Inject constructor(
      */
     private fun gapMarkerFile(): File {
         val file = File(context.cacheDir, "temp_gap_marker_${System.currentTimeMillis()}.m4a")
-        context.resources.openRawResource(R.raw.gap_marker).use { input ->
-            file.outputStream().use { input.copyTo(it) }
+        try {
+            context.resources.openRawResource(R.raw.gap_marker).use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+        } catch (e: Throwable) {
+            // Not yet in the save's temp list, so nothing else would delete it.
+            file.delete()
+            throw e
         }
         return file
     }

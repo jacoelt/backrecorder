@@ -51,7 +51,6 @@ class CloudSyncManagerTest {
 
     private companion object {
         private const val TICK_MS = 30_000L
-        private const val BUFFER_MS = 24 * 60 * 60 * 1000L
         private const val HOUR_MS = 60 * 60 * 1000L
     }
 
@@ -352,8 +351,8 @@ class CloudSyncManagerTest {
         // the recordings still queued to be rescued.
         val now = System.currentTimeMillis()
         val stale = listOf(
-            DriveFileInfo("old_1", now - BUFFER_MS - 5 * HOUR_MS),
-            DriveFileInfo("old_2", now - BUFFER_MS - 2 * HOUR_MS)
+            DriveFileInfo("old_1", now - SegmentManager.MAX_SEGMENT_AGE_MS - 5 * HOUR_MS),
+            DriveFileInfo("old_2", now - SegmentManager.MAX_SEGMENT_AGE_MS - 2 * HOUR_MS)
         )
         coEvery { driveCloudStorage.listStagingFiles() } returns stale
         coEvery { driveCloudStorage.moveToRecoveryFolder(any(), any()) } returns 0
@@ -362,6 +361,7 @@ class CloudSyncManagerTest {
         sync.startSync()
         advanceTimeBy(TICK_MS * 3)
 
+        coVerify(atLeast = 1) { driveCloudStorage.moveToRecoveryFolder(any(), any()) }
         coVerify(exactly = 0) { driveCloudStorage.deleteFile(any()) }
         sync.stopSync()
     }

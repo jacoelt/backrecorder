@@ -11,6 +11,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -97,8 +102,9 @@ class DriveCloudStorage @Inject constructor(
      * Uploads a finished recording the user saved, under [displayName], to `BackRecorder/` itself.
      *
      * Deliberately not into `staging`: [listStagingFiles] and the buffer cleanup delete anything
-     * in there once it ages past the 24h window, so a saved recording placed in staging would be
-     * destroyed a day later - the one outcome a backup copy must never have.
+     * in there by the buffer's retention rules (newest 24h of audio, nothing older than 72h), so
+     * a saved recording placed in staging would be destroyed within days - the one outcome a
+     * backup copy must never have.
      */
     suspend fun uploadSavedRecording(
         file: File,
@@ -261,7 +267,7 @@ class DriveCloudStorage @Inject constructor(
                     "'${folders.stagingId}' in parents and trashed = false " +
                         "and mimeType != '$FOLDER_MIME_TYPE'"
                 )
-                .setFields("nextPageToken, files(id, createdTime)")
+                .setFields("nextPageToken, files(id, name, createdTime)")
                 .setOrderBy("createdTime")
                 .setPageSize(PAGE_SIZE)
                 .setPageToken(pageToken)
@@ -275,7 +281,11 @@ class DriveCloudStorage @Inject constructor(
                 if (createdTime == null) {
                     Log.w(TAG, "Skipping a staging file with no createdTime")
                 } else {
-                    files += DriveFileInfo(id = file.id, createdTime = createdTime)
+                    files += DriveFileInfo(
+                        id = file.id,
+                        createdTime = createdTime,
+                        recordedTime = minOf(recordedTimeFromName(file.name) ?: createdTime, createdTime)
+                    )
                 }
             }
 
@@ -331,7 +341,28 @@ class DriveCloudStorage @Inject constructor(
     }
 }
 
+/**
+ * [recordedTime] is when the segment was recorded, which retention ages by (#239); a staging
+ * listing has only the upload time, so it is read from the segment's own file name and is never
+ * later than the upload.
+ */
 data class DriveFileInfo(
     val id: String,
-    val createdTime: Long
+    val createdTime: Long,
+    val recordedTime: Long = createdTime
 )
+
+private val SEGMENT_NAME_TIMESTAMP = Regex("""segment_(\d{8}_\d{6})_""")
+
+/** The segment's start from its file name (`SegmentManager.prepareSegment`), or null. */
+internal fun recordedTimeFromName(name: String?): Long? {
+    val stamp = name?.let { SEGMENT_NAME_TIMESTAMP.find(it) }?.groupValues?.get(1) ?: return null
+    return try {
+        DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
+            .withZone(ZoneId.systemDefault())
+            .parse(stamp, Instant::from)
+            .toEpochMilli()
+    } catch (e: DateTimeParseException) {
+        null
+    }
+}

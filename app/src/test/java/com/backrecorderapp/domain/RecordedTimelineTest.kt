@@ -23,6 +23,22 @@ class RecordedTimelineTest {
     private val gapEnd = t0 + 3 * hour + 30 * minute
 
     @Test
+    fun `an open segment runs to the moment given for it`() {
+        fun row(id: String, start: Long, end: Long, complete: Boolean) = com.backrecorderapp.data.db.SegmentEntity(
+            id = id, filePath = "/$id", waveformPath = "/$id.bin",
+            startTime = start, endTime = end, durationMs = if (complete) end - start else 0L, isComplete = complete
+        )
+        val openEnd = t0 + 3 * minute
+        val built = RecordedTimeline.of(
+            listOf(row("done", t0, t0 + minute, true), row("open", t0 + minute, 0L, false)),
+            openEnd
+        )
+
+        assertEquals(openEnd, built.end)
+        assertEquals(3 * minute, built.recordedBetween(t0, openEnd))
+    }
+
+    @Test
     fun `segments a rotation apart form one span and a pause separates two`() {
         assertEquals(2, timeline.spans.size)
         assertEquals(listOf(RecordingGap(gapStart, gapEnd)), timeline.gaps)
