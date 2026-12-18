@@ -489,8 +489,12 @@ class MainViewModel @Inject constructor(
      * start while shorter than [requestedSelectionLength], sliding at that length after.
      */
     private fun windowStart(selectionEnd: Long, bufferStart: Long, previous: MainUiState): Long {
-        val length = requestedSelectionLength.takeIf { it > 0 }
-            ?: (previous.selectionEndTime - previous.selectionStartTime)
+        // At least a minute: the drag handlers clamp the end to start + 1 min, and a window
+        // narrower than that throws there (a Select all tapped in the buffer's first minute).
+        val length = (
+            requestedSelectionLength.takeIf { it > 0 }
+                ?: (previous.selectionEndTime - previous.selectionStartTime)
+            ).coerceAtLeast(MINUTE_MS)
         return (selectionEnd - length).coerceAtLeast(bufferStart)
     }
 
@@ -663,16 +667,22 @@ class MainViewModel @Inject constructor(
     /**
      * When recording is active and the selection end is at the buffer edge, the end snaps to the
      * wall clock so the in-progress segment is included: bufferEndTime trails the clock by up to
-     * one live waveform tick. The start follows it as the window does (#197) — with the picker open the
-     * screen is stopped and the window slides only at rotations, so the stored start can be a
-     * minute stale, past the free gate's grace.
+     * one live waveform tick. While the selection follows the live edge, its start is re-derived
+     * at that moment too (#197): with the picker open the screen is stopped and the window slides
+     * only at rotations, so the stored start can be a minute stale, past the free gate's grace.
+     * A selection that does not follow keeps its stored start.
      */
     private fun saveRange(state: MainUiState): Pair<Long, Long> {
         if (!state.isRecording || state.selectionEndTime < state.bufferEndTime) {
             return state.selectionStartTime to state.selectionEndTime
         }
         val now = System.currentTimeMillis()
-        return windowStart(now, state.bufferStartTime, state) to now
+        val start = if (state.selectionFollowsLive) {
+            windowStart(now, state.bufferStartTime, state)
+        } else {
+            state.selectionStartTime
+        }
+        return start to now
     }
 
     override fun onCleared() {

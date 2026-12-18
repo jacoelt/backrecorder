@@ -9,9 +9,11 @@ import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.diagnostics.NoOpCrashReporter
 import com.backrecorderapp.domain.SaveCoordinator
+import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -50,6 +52,9 @@ class MainViewModelWaveformTest {
     private val liveWaveform = LiveWaveform()
 
     private lateinit var waveformRepository: WaveformRepository
+    private val segmentManager = mockk<SegmentManager>(relaxed = true)
+    private val subscriptionGate = mockk<SubscriptionGate>(relaxed = true)
+    private val gatedRanges = mutableListOf<Pair<Long, Long>>()
 
     @Before
     fun setup() {
@@ -57,6 +62,12 @@ class MainViewModelWaveformTest {
         mockkObject(RecordingService.Companion)
         every { RecordingService.isRunning } returns isRunning
 
+        every { segmentManager.getAllSegments() } returns segments
+        coEvery { segmentManager.getSegmentsInRange(any(), any()) } returns listOf(completed)
+        coEvery { subscriptionGate.checkSaveAccess(any(), any()) } answers {
+            gatedRanges += firstArg<Long>() to secondArg<Long>()
+            GateResult.Allowed
+        }
         waveformRepository = mockk()
         every { waveformRepository.loadAmplitudes(any()) } answers {
             if (firstArg<java.io.File>().name == "done.bin") completedAmplitudes else floatArrayOf()
@@ -406,6 +417,57 @@ class MainViewModelWaveformTest {
     }
 
     @Test
+    fun `a Select all tapped in the buffer's first minute grows to a minute before it slides (issue 197)`() = runTest {
+        val sessionStart = System.currentTimeMillis() - 30_000L
+        val young = segment("young", startTime = sessionStart, endTime = 0L, isComplete = false)
+        segments.value = listOf(young)
+        val viewModel = openScreen()
+        liveWaveform.publish("young", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectWholeBuffer()
+
+        val edge = sessionStart + 3 * 60_000L
+        segments.value = listOf(young.copy(endTime = edge, durationMs = edge - sessionStart, isComplete = true))
+        advanceUntilIdle()
+        val state = viewModel.uiState.value
+        assertEquals(edge, state.selectionEndTime)
+        assertEquals(edge - 60_000L, state.selectionStartTime)
+
+        viewModel.updateSelectionEnd(1f)
+    }
+
+    @Test
+    fun `saving a following selection asks for the window at the moment of the save (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        val presetEnd = viewModel.uiState.value.selectionEndTime
+
+        viewModel.requestSave()
+        advanceUntilIdle()
+
+        val (start, end) = gatedRanges.single()
+        assertTrue(end >= presetEnd)
+        assertEquals(FIFTEEN_MINUTES, end - start)
+    }
+
+    @Test
+    fun `saving a selection that does not follow asks for the range on screen (issue 197)`() = runTest {
+        val viewModel = openScreen()
+        liveWaveform.publish("open", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectLastDuration(FIFTEEN_MINUTES)
+        viewModel.updateSelectionEnd(0.5f)
+        val state = viewModel.uiState.value
+
+        viewModel.requestSave()
+        advanceUntilIdle()
+
+        assertEquals(state.selectionStartTime to state.selectionEndTime, gatedRanges.single())
+    }
+
+    @Test
     fun `a selection made while stopped is not shown as following (issue 197)`() = runTest {
         isRunning.value = false
         segments.value = listOf(completed)
@@ -442,8 +504,6 @@ class MainViewModelWaveformTest {
 
     private fun buildViewModel(): MainViewModel {
         val context = mockk<Context>(relaxed = true)
-        val segmentManager = mockk<SegmentManager>(relaxed = true)
-        every { segmentManager.getAllSegments() } returns segments
         val cloudSyncManager = mockk<CloudSyncManager>(relaxed = true)
         every { cloudSyncManager.recoveryMessage } returns MutableStateFlow(null)
         val uploader = mockk<SavedRecordingUploader>(relaxed = true)
@@ -466,7 +526,7 @@ class MainViewModelWaveformTest {
             cloudSyncManager,
             uploader,
             mockk(relaxed = true),
-            mockk(relaxed = true),
+            subscriptionGate,
             analytics,
             NoOpCrashReporter,
             liveWaveform
