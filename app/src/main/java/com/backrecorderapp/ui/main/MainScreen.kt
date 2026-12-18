@@ -372,6 +372,7 @@ fun MainScreen(
                     onSelectionEndChanged = { viewModel.updateSelectionEnd(it) },
                     modifier = Modifier.fillMaxWidth(),
                     touchOverhang = SCREEN_CONTENT_PADDING,
+                    selectionFollowsLive = state.selectionFollowsLive,
                 )
                 // Clearance so the waveform (especially the end handle) can be
                 // scrolled above the Save FAB in the bottom-right corner.

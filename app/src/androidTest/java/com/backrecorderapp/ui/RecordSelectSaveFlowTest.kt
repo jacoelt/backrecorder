@@ -58,6 +58,8 @@ import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import javax.inject.Inject
@@ -76,8 +78,10 @@ import javax.inject.Inject
  *
  * - **Minute snapping on the drag handles.** The start handle floors to a minute boundary and the
  *   end handle ceils. The assertions are on the resulting times, not on "a save happened": the
- *   save filename carries `selectionStartTime` at second resolution, which pins the floored start
- *   exactly, and the "Selected: m:ss" label pins the span, so the ceiled end follows.
+ *   span label pins the span between the two drags, and the save filename carries
+ *   `selectionStartTime` at second resolution. By then the selection follows the live edge and
+ *   slides as a window (#197), so the filename pins the floored start plus the slide, which is
+ *   seconds where a missing floor would add half a minute.
  * - **The end handle reaching the currently-recording minute.** Dragged to the right edge it
  *   clamps to `bufferEndTime`, which sits inside the live segment — past the last complete one.
  * - **The in-progress segment being flushed and saved.** `SaveRecordingUseCase` asks
@@ -226,14 +230,14 @@ class RecordSelectSaveFlowTest {
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.preset_5_min))
             .performClick()
         composeRule.waitForIdle()
-        // A preset ends on the live edge, which it then follows while recording (#173), so the
-        // span grows by however long the emulator takes to get here — seconds, never the minute a
-        // snapped range would add.
+        // A preset ends on the live edge and then slides with it as a window of its exact length
+        // (#197), so only the label's whole-second truncation separates the reading from five
+        // minutes — never the minute a snapped range would add, nor a span that grew.
         val presetDurationMs = selectedDurationMs()
         assertTrue(
-            "The 5 min preset must select exactly five minutes, not a snapped range " +
+            "The 5 min preset must select exactly five minutes, not a snapped or growing range " +
                 "(got ${presetDurationMs}ms)",
-            presetDurationMs in 5 * MINUTE_MS..5 * MINUTE_MS + PRESET_FOLLOW_SLACK_MS
+            presetDurationMs in 5 * MINUTE_MS - LABEL_TRUNCATION_SLACK_MS..5 * MINUTE_MS
         )
 
         // ---- drag the handles -------------------------------------------------------------------
@@ -263,15 +267,17 @@ class RecordSelectSaveFlowTest {
 
         assertCanvasGeometry()
 
-        dragHandle(
-            isStart = true,
-            fromFraction = 0f,
-            toFraction = fractionLandingIn(SELECTION_START_OFFSET_MS, snapsUp = false)
-        )
+        // The end first: while it sits on the live edge the selection slides as a window (#197),
+        // so a start dragged before it would drift off its minute before the span is read.
         dragHandle(
             isStart = false,
             fromFraction = 1f,
             toFraction = fractionLandingIn(SELECTION_END_OFFSET_MS, snapsUp = true)
+        )
+        dragHandle(
+            isStart = true,
+            fromFraction = renderedFraction(selectionStartOffset()),
+            toFraction = fractionLandingIn(SELECTION_START_OFFSET_MS, snapsUp = false)
         )
         composeRule.waitForIdle()
 
@@ -292,6 +298,13 @@ class RecordSelectSaveFlowTest {
         // ---- the end handle must reach the currently-recording minute ---------------------------
         // Dragged to the right edge the ceil overshoots the buffer, so the clamp to bufferEndTime
         // decides — and bufferEndTime sits inside the live segment, past the last complete minute.
+        // Once the end is back on the edge the start slides until the save, eating history audio,
+        // so the live segment must already span all its fed audio by then: the save trims it at
+        // its own wall-clock length, and only then is the live share a known quantity.
+        while (System.currentTimeMillis() - liveSegmentStart < LIVE_FEED_MS + LIVE_SPAN_SLACK_MS) {
+            Thread.sleep(100)
+        }
+        val followSince = System.currentTimeMillis()
         dragHandle(
             isStart = false,
             fromFraction = renderedFraction(SELECTION_END_OFFSET_MS),
@@ -356,10 +369,20 @@ class RecordSelectSaveFlowTest {
             }
             createDocumentTitles().isNotEmpty()
         }
-        assertEquals(
-            "Save filename must carry the floored start of the selection",
-            "recording_${TimeUtils.formatForFilename(expectedStart)}.m4a",
-            createDocumentTitles().last()
+        val followedMs = System.currentTimeMillis() - followSince
+        assertTrue(
+            "The selection followed the live edge for ${followedMs}ms, longer than the audio " +
+                "seeded under its start, so the save would trim from past the end of it",
+            followedMs < FOLLOWED_START_FEED_MS
+        )
+        // The end has been back on the live edge since the last drag, so the start has slid
+        // along with it for at most that long — where a missing floor would leave it half a
+        // minute out.
+        val startSlideMs = savedStartFromFilename(createDocumentTitles().last()) - expectedStart
+        assertTrue(
+            "Save filename must carry the floored start of the selection, slid only by how long " +
+                "the selection followed the live edge (slid ${startSlideMs}ms in ${followedMs}ms)",
+            startSlideMs in 0..followedMs + LABEL_TRUNCATION_SLACK_MS
         )
 
         assertEquals("The save reported a failure", SAVE_SUCCESS, awaitSaveOutcome())
@@ -389,10 +412,27 @@ class RecordSelectSaveFlowTest {
         // ---- what landed on disk -----------------------------------------------------------------
         assertTrue("Nothing was written to the picked destination", savedFile.length() > 0)
         val savedAudioUs = lastAudioSampleUs(savedFile)
+        // The save takes its start when the picker answers, so the slid start trims the first
+        // segment from somewhere between the filename's slide and the whole follow time. History
+        // alone reaches at most the first; with the live segment the clip reaches at least the
+        // second, less a frame per joined file.
+        val historyAudioMs = (EXPECTED_COVERED_HISTORY_SEGMENTS - 1) * HISTORY_FEED_MS
+        val historyOnlyMaxUs = 1000L * (FOLLOWED_START_FEED_MS - startSlideMs + historyAudioMs)
+        val withLiveMinUs = 1000L * (
+            FOLLOWED_START_FEED_MS - (followedMs + SAVE_START_LAG_MS) + historyAudioMs +
+                LIVE_FEED_MS - CONCATENATION_LOSS_MS
+            )
         assertTrue(
-            "Saved clip holds only ${savedAudioUs}us — too short to contain the live segment, so " +
-                "the final in-progress minute was not flushed into the save",
-            savedAudioUs >= MIN_SAVED_WITH_LIVE_US
+            "The run took ${followedMs}ms from the last drag to the picker, too long for the clip " +
+                "length to tell a save with the live segment ($withLiveMinUs us at least) from " +
+                "one without it ($historyOnlyMaxUs us at most)",
+            withLiveMinUs > historyOnlyMaxUs
+        )
+        assertTrue(
+            "Saved clip holds only ${savedAudioUs}us against ${historyOnlyMaxUs}us of history — " +
+                "too short to contain the live segment, so the final in-progress minute was not " +
+                "flushed into the save",
+            savedAudioUs > (historyOnlyMaxUs + withLiveMinUs) / 2
         )
 
         // ---- and plain stop still works -------------------------------------------------------------
@@ -434,7 +474,12 @@ class RecordSelectSaveFlowTest {
                 val prepared = segmentManager.prepareSegment(segmentStart)
                 val audioFile = prepared.audioFile
                 val waveformFile = prepared.waveformFile
-                writeShortSegment(audioFile)
+                // The selection's first segment carries enough audio for its start to slide into
+                // (#197); every other one stays short to keep seeding fast.
+                writeShortSegment(
+                    audioFile,
+                    if (index * MINUTE_MS == SELECTION_START_OFFSET_MS) FOLLOWED_START_FEED_MS else HISTORY_FEED_MS
+                )
                 waveformRepository.saveAmplitudes(waveformFile, List(WAVEFORM_SAMPLES) { 0.5f })
                 segmentDao.insert(
                     SegmentEntity(
@@ -455,16 +500,15 @@ class RecordSelectSaveFlowTest {
     /**
      * A real MPEG-4/AAC file, from the same encoder the service's fake recorder uses, so
      * `MediaExtractor` reads the seeded history exactly as it reads a recorded segment. Short on
-     * purpose: every selection this test makes starts on a segment boundary, so nothing is ever
-     * trimmed from an offset into these files.
+     * purpose, except where a slid start trims from an offset into one.
      */
-    private fun writeShortSegment(file: File) {
+    private fun writeShortSegment(file: File, feedMs: Long) {
         val recorder = FakeAudioRecorder()
         recorder.start(file)
         // The fake releases its encoder and muxer only in stop(), so a throw from feed() would
         // otherwise strand native resources for the rest of the instrumentation run.
         try {
-            recorder.feed(HISTORY_FEED_MS)
+            recorder.feed(feedMs)
         } finally {
             recorder.stop()
         }
@@ -598,20 +642,44 @@ class RecordSelectSaveFlowTest {
 
     // ---- reading the UI back --------------------------------------------------------------------------
 
-    /** The "Selected: m:ss" label, parsed — the UI's own report of the selected span. */
+    /**
+     * The span label, parsed — the UI's own report of the selected span. It reads "Selected: m:ss",
+     * or "Last m:ss · following live" while the selection follows the live edge (#197).
+     */
     private fun selectedDurationMs(): Long {
+        val activity = composeRule.activity
+        val selected = activity.getString(R.string.waveform_selection_length, "").trim()
+        val following = activity.getString(R.string.waveform_selection_following_live, "")
+            .substringAfter("  ").trim()
         val text = composeRule
-            .onNode(hasText(SELECTED_PREFIX, substring = true), useUnmergedTree = true)
+            .onNode(
+                hasText(selected, substring = true) or hasText(following, substring = true),
+                useUnmergedTree = true
+            )
             .fetchSemanticsNode()
             .config[SemanticsProperties.Text]
             .joinToString("") { it.text }
-        val parts = text.removePrefix(SELECTED_PREFIX).split(":").map { it.trim().toLong() }
+        val duration = DURATION_PATTERN.find(text)?.value ?: error("No duration in label '$text'")
+        val parts = duration.split(":").map { it.toLong() }
         return when (parts.size) {
             2 -> (parts[0] * 60 + parts[1]) * 1000L
             3 -> ((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 1000L
             else -> error("Unparseable selection duration '$text'")
         }
     }
+
+    /** Where the selection started when the picker opened, read back from its suggested name. */
+    private fun savedStartFromFilename(title: String): Long {
+        val stamp = title.removePrefix("recording_").removeSuffix(".m4a")
+        return SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).parse(stamp)?.time
+            ?: error("Unparseable save filename '$title'")
+    }
+
+    /**
+     * Where the start handle sits once the end has been dragged to [SELECTION_END_OFFSET_MS]: a
+     * few seconds past the buffer's start, where "All" put it before the window slid.
+     */
+    private fun selectionStartOffset(): Long = SELECTION_END_OFFSET_MS - selectedDurationMs()
 
     private fun createDocumentTitles(): List<String> = Intents.getIntents()
         .filter { it.action == Intent.ACTION_CREATE_DOCUMENT }
@@ -706,8 +774,6 @@ class RecordSelectSaveFlowTest {
          */
         const val MIN_LIVE_SEGMENT_GAP_MS = 3_000L
         const val LABEL_TRUNCATION_SLACK_MS = 1_000L
-        // The selection follows the live edge between the tap and the assertion; well under the 60 s a snap would add.
-        const val PRESET_FOLLOW_SLACK_MS = 10_000L
 
         /** Mirrors `WaveformView`'s private zone geometry, so a press lands on a handle tab. */
         const val LABEL_ROW_HEIGHT_DP = 20
@@ -715,15 +781,23 @@ class RecordSelectSaveFlowTest {
         const val WAVEFORM_BODY_HEIGHT_DP = 150
 
         const val HISTORY_FEED_MS = 400L
-        const val LIVE_FEED_MS = 2_500L
-        const val WAVEFORM_SAMPLES = 50
+        const val LIVE_FEED_MS = 10_000L
+
+        /** Clear of the live segment's fed audio before the last drag, so the save keeps all of it. */
+        const val LIVE_SPAN_SLACK_MS = 1_000L
+
+        /** How much later than the picker's launch the save can take its start. */
+        const val SAVE_START_LAG_MS = 1_000L
+
+        /** About one AAC frame (≤64 ms) lost per joined file, plus the trim's boundary frames. */
+        const val CONCATENATION_LOSS_MS = 1_000L
 
         /**
-         * The selection covers eight history segments (~3.2s of audio at most) plus the live one
-         * (~2.5s). The bound sits between the two, so it fails when the live segment is missing
-         * and not when AAC priming shifts a few milliseconds.
+         * Audio under the selection's first segment, for its start to slide into while the
+         * selection follows the live edge before the save; short of the row's whole minute.
          */
-        const val MIN_SAVED_WITH_LIVE_US = 3_500_000L
+        const val FOLLOWED_START_FEED_MS = 50_000L
+        const val WAVEFORM_SAMPLES = 50
 
         /** A real finalize never lands exactly on the next segment's start either. */
         const val SEGMENT_GAP_MS = 100L
@@ -731,7 +805,7 @@ class RecordSelectSaveFlowTest {
         const val SAVED_CLIP_NAME = "e2e_saved_recording.m4a"
         const val NOT_RECORDING = "Not recording"
         const val RECORDING = "Recording"
-        const val SELECTED_PREFIX = "Selected: "
+        val DURATION_PATTERN = Regex("""\d+(:\d{2}){1,2}""")
         const val SAVE_FAB = "Save Recording"
         const val SAVE_SUCCESS = "Recording saved successfully"
 

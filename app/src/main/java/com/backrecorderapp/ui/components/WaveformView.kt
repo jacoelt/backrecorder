@@ -26,10 +26,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import com.backrecorderapp.R
 import com.backrecorderapp.util.TimeUtils
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -59,10 +61,14 @@ fun WaveformView(
     onSelectionEndChanged: (Float) -> Unit,
     modifier: Modifier = Modifier,
     touchOverhang: Dp = 0.dp,
+    selectionFollowsLive: Boolean = false,
 ) {
     val waveformColor = MaterialTheme.colorScheme.onSurfaceVariant
     val selectionColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
     val handleColor = MaterialTheme.colorScheme.primary
+    // The start of a following selection moves with the live edge (#197); the recording
+    // indicator's colour says so.
+    val startHandleColor = if (selectionFollowsLive) MaterialTheme.colorScheme.error else handleColor
     val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
     val timeRange = bufferEndTime - bufferStartTime
 
@@ -152,7 +158,7 @@ fun WaveformView(
                 Text(
                     text = TimeUtils.formatTime(selectionStartTime),
                     style = MaterialTheme.typography.labelSmall,
-                    color = handleColor
+                    color = startHandleColor
                 )
                 Box(modifier = Modifier.weight(1f))
                 Text(
@@ -176,9 +182,13 @@ fun WaveformView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    val duration = selectionEndTime - selectionStartTime
+                    val duration = TimeUtils.durationString(selectionEndTime - selectionStartTime)
                     Text(
-                        text = "Selected: ${TimeUtils.durationString(duration)}",
+                        text = if (selectionFollowsLive) {
+                            stringResource(R.string.waveform_selection_following_live, duration)
+                        } else {
+                            stringResource(R.string.waveform_selection_length, duration)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = handleColor
                     )
@@ -241,7 +251,7 @@ fun WaveformView(
 
                 // Cursor lines through waveform zone
                 drawLine(
-                    color = handleColor,
+                    color = startHandleColor,
                     start = Offset(selStartX, waveformTop),
                     end = Offset(selStartX, waveformBottom),
                     strokeWidth = 3f
@@ -254,7 +264,7 @@ fun WaveformView(
                 )
 
                 // Handle tabs in the handle zones (between label area and waveform)
-                drawStartHandle(selStartX, labelPx, waveformTop, handleColor)
+                drawStartHandle(selStartX, labelPx, waveformTop, startHandleColor)
                 drawEndHandle(selEndX, waveformBottom, canvasHeight - labelPx, handleColor)
             }
         }

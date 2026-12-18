@@ -44,6 +44,7 @@ import java.io.File
 import javax.inject.Inject
 
 private const val MINUTE_MS = 60_000L
+private const val DEFAULT_SELECTION_MS = 5 * MINUTE_MS
 private const val TAG = "MainViewModel"
 
 private data class WaveformFrame(
@@ -72,6 +73,7 @@ data class MainUiState(
     val bufferEndTime: Long = 0L,
     val selectionStartTime: Long = 0L,
     val selectionEndTime: Long = 0L,
+    val selectionFollowsLive: Boolean = false,
     val saveInProgress: Boolean = false,
     val launchSavePicker: Boolean = false,
     val showUpgradeDialog: Boolean = false,
@@ -96,6 +98,7 @@ data class MainUiState(
             bufferEndTime == other.bufferEndTime &&
             selectionStartTime == other.selectionStartTime &&
             selectionEndTime == other.selectionEndTime &&
+            selectionFollowsLive == other.selectionFollowsLive &&
             saveInProgress == other.saveInProgress &&
             launchSavePicker == other.launchSavePicker &&
             showUpgradeDialog == other.showUpgradeDialog &&
@@ -119,6 +122,7 @@ data class MainUiState(
         result = 31 * result + bufferEndTime.hashCode()
         result = 31 * result + selectionStartTime.hashCode()
         result = 31 * result + selectionEndTime.hashCode()
+        result = 31 * result + selectionFollowsLive.hashCode()
         result = 31 * result + saveInProgress.hashCode()
         result = 31 * result + launchSavePicker.hashCode()
         result = 31 * result + showUpgradeDialog.hashCode()
@@ -208,6 +212,14 @@ class MainViewModel @Inject constructor(
     /** Whether the last emitted buffer edge was the live recording's; main-thread only. */
     private var edgeWasLive = false
 
+    /**
+     * The length the user asked for, which a following selection grows to before it slides
+     * (#197): a "15 min" tapped three minutes into a session is clamped to the buffer's start,
+     * and sliding at that clamped length would save only those three minutes forever. Set with
+     * every selection change; main-thread only.
+     */
+    private var requestedSelectionLength = 0L
+
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -292,25 +304,35 @@ class MainViewModel @Inject constructor(
                     (edgeWasLive && (isRecording || liveSegmentOpen))
                 edgeWasLive = edgeIsLive
 
+                val selectionEnd = when {
+                    previous.selectionEndTime == 0L -> bufferEnd
+                    // Snapped, not maxOf: the finalized end is stamped on another thread and
+                    // can land a few ms before the last clock-based edge.
+                    selectionFollowsLiveEdge && !edgeIsLive -> bufferEnd
+                    selectionFollowsLiveEdge -> maxOf(previous.selectionEndTime, bufferEnd)
+                    else -> previous.selectionEndTime
+                }
+                // A following selection slides as a window (#197): the free gate checks the start
+                // against now, so an end that grew alone turned a free "15 min" into an upgrade
+                // prompt about a minute later.
+                val selectionStart = when {
+                    previous.selectionStartTime == 0L -> {
+                        requestedSelectionLength = DEFAULT_SELECTION_MS
+                        (bufferEnd - DEFAULT_SELECTION_MS).coerceAtLeast(bufferStart)
+                    }
+                    selectionFollowsLiveEdge -> windowStart(selectionEnd, bufferStart, previous)
+                    else -> previous.selectionStartTime
+                }
+
                 _uiState.value = previous.copy(
                     isRecording = isRecording,
                     segments = segments,
                     waveformData = waveformData,
                     bufferStartTime = bufferStart,
                     bufferEndTime = bufferEnd,
-                    selectionStartTime = if (previous.selectionStartTime == 0L) {
-                        (bufferEnd - 5 * 60 * 1000).coerceAtLeast(bufferStart)
-                    } else {
-                        previous.selectionStartTime
-                    },
-                    selectionEndTime = when {
-                        previous.selectionEndTime == 0L -> bufferEnd
-                        // Snapped, not maxOf: the finalized end is stamped on another thread and
-                        // can land a few ms before the last clock-based edge.
-                        selectionFollowsLiveEdge && !edgeIsLive -> bufferEnd
-                        selectionFollowsLiveEdge -> maxOf(previous.selectionEndTime, bufferEnd)
-                        else -> previous.selectionEndTime
-                    }
+                    selectionStartTime = selectionStart,
+                    selectionEndTime = selectionEnd,
+                    selectionFollowsLive = isRecording && edgeIsLive && selectionEnd >= bufferEnd
                 )
             }
         }
@@ -411,6 +433,7 @@ class MainViewModel @Inject constructor(
         // preserving any audio the user dragged near.
         val snapped = (raw / MINUTE_MS) * MINUTE_MS
         val clamped = snapped.coerceIn(state.bufferStartTime, state.selectionEndTime - MINUTE_MS)
+        requestedSelectionLength = state.selectionEndTime - clamped
         _uiState.value = state.copy(selectionStartTime = clamped)
     }
 
@@ -424,7 +447,11 @@ class MainViewModel @Inject constructor(
         // minute even when bufferEndTime is not on a minute boundary (issue #7).
         val snapped = ((raw + MINUTE_MS - 1) / MINUTE_MS) * MINUTE_MS
         val clamped = snapped.coerceIn(state.selectionStartTime + MINUTE_MS, state.bufferEndTime)
-        _uiState.value = state.copy(selectionEndTime = clamped)
+        requestedSelectionLength = clamped - state.selectionStartTime
+        _uiState.value = state.copy(
+            selectionEndTime = clamped,
+            selectionFollowsLive = followsLiveEdge(state, clamped)
+        )
     }
 
     fun selectLastDuration(durationMs: Long) {
@@ -436,10 +463,12 @@ class MainViewModel @Inject constructor(
         // it by up to one amplitude sample (WaveformRepository.SAMPLE_INTERVAL_MS).
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
         val start = (end - durationMs).coerceAtLeast(state.bufferStartTime)
+        requestedSelectionLength = durationMs
 
         _uiState.value = state.copy(
             selectionStartTime = start,
-            selectionEndTime = end
+            selectionEndTime = end,
+            selectionFollowsLive = followsLiveEdge(state, end)
         )
     }
 
@@ -447,11 +476,32 @@ class MainViewModel @Inject constructor(
         val state = _uiState.value
         if (state.bufferEndTime <= state.bufferStartTime) return
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
+        requestedSelectionLength = end - state.bufferStartTime
         _uiState.value = state.copy(
             selectionStartTime = state.bufferStartTime,
-            selectionEndTime = end
+            selectionEndTime = end,
+            selectionFollowsLive = followsLiveEdge(state, end)
         )
     }
+
+    /**
+     * Where a following selection starts once its end is [selectionEnd]: pinned to the buffer's
+     * start while shorter than [requestedSelectionLength], sliding at that length after.
+     */
+    private fun windowStart(selectionEnd: Long, bufferStart: Long, previous: MainUiState): Long {
+        // At least a minute once the buffer is: the drag handlers clamp the end to start + 1 min
+        // and throw on a narrower window, which a Select all tapped in the buffer's first minute
+        // would otherwise keep for the session. A buffer still younger than a minute clamps the
+        // window to bufferStart, and a drag there still throws, as it did before #197.
+        val length = (
+            requestedSelectionLength.takeIf { it > 0 }
+                ?: (previous.selectionEndTime - previous.selectionStartTime)
+            ).coerceAtLeast(MINUTE_MS)
+        return (selectionEnd - length).coerceAtLeast(bufferStart)
+    }
+
+    private fun followsLiveEdge(state: MainUiState, selectionEnd: Long): Boolean =
+        state.isRecording && edgeWasLive && selectionEnd >= state.bufferEndTime
 
     fun toggleRecording() {
         viewModelScope.launch {
@@ -517,12 +567,8 @@ class MainViewModel @Inject constructor(
                 // recorded data — SAF creates a 0-byte file as soon as the picker
                 // returns a URI, and the save would then fail on an empty selection
                 // leaving that empty file behind (issue #23).
-                val endTime = if (state.isRecording && state.selectionEndTime >= state.bufferEndTime) {
-                    System.currentTimeMillis()
-                } else {
-                    state.selectionEndTime
-                }
-                val segments = segmentManager.getSegmentsInRange(state.selectionStartTime, endTime)
+                val (startTime, endTime) = saveRange(state)
+                val segments = segmentManager.getSegmentsInRange(startTime, endTime)
                 if (segments.isEmpty()) {
                     _uiState.value = _uiState.value.copy(
                         errorMessage = "No recorded data found for the selected time range"
@@ -530,10 +576,7 @@ class MainViewModel @Inject constructor(
                     return@launch
                 }
 
-                val gateResult = subscriptionGate.checkSaveAccess(
-                    state.selectionStartTime,
-                    state.selectionEndTime
-                )
+                val gateResult = subscriptionGate.checkSaveAccess(startTime, endTime)
                 when (gateResult) {
                     is GateResult.Allowed -> {
                         pickerRequested = true
@@ -614,22 +657,34 @@ class MainViewModel @Inject constructor(
             return
         }
         val state = _uiState.value
-
-        // When recording is active and the selection end is at the buffer edge,
-        // snap to current wall-clock time so the in-progress segment is included.
-        // bufferEndTime trails the clock by up to one live waveform tick; without this
-        // the most recent audio would be silently excluded.
-        val endTime = if (state.isRecording && state.selectionEndTime >= state.bufferEndTime) {
-            System.currentTimeMillis()
-        } else {
-            state.selectionEndTime
-        }
+        val (startTime, endTime) = saveRange(state)
 
         _uiState.value = state.copy(errorMessage = null, successMessage = null)
-        if (!saveCoordinator.save(claim, state.selectionStartTime, endTime, outputUri)) {
+        if (!saveCoordinator.save(claim, startTime, endTime, outputUri)) {
             saveCoordinator.release(claim)
             saveCoordinator.discardPickerResult(outputUri)
         }
+    }
+
+    /**
+     * When recording is active and the selection end is at the buffer edge, the end snaps to the
+     * wall clock so the in-progress segment is included: bufferEndTime trails the clock by up to
+     * one live waveform tick. While the selection follows the live edge, its start is re-derived
+     * at that moment too (#197): with the picker open the screen is stopped and the window slides
+     * only at rotations, so the stored start can be a minute stale, past the free gate's grace.
+     * A selection that does not follow keeps its stored start.
+     */
+    private fun saveRange(state: MainUiState): Pair<Long, Long> {
+        if (!state.isRecording || state.selectionEndTime < state.bufferEndTime) {
+            return state.selectionStartTime to state.selectionEndTime
+        }
+        val now = System.currentTimeMillis()
+        val start = if (state.selectionFollowsLive) {
+            windowStart(now, state.bufferStartTime, state)
+        } else {
+            state.selectionStartTime
+        }
+        return start to now
     }
 
     override fun onCleared() {
