@@ -64,4 +64,11 @@ class WaveformHandleHitTest {
         assertEquals(0.25f, fractionAt(250f, 1000f, 0f), 1e-6f)
         assertEquals(SelectionHandle.START, handleUnderPress(250f, 10f, 1000f, 100f, 0f, 0.25f, 1f, 5f))
     }
+
+    @Test
+    fun midlineBelongsToTheEndHandleAndADegenerateWidthGrabsNothing() {
+        assertEquals(SelectionHandle.END, press(540f, surfaceHeight / 2f, start = 0.5f, end = 0.5f))
+        assertNull(handleUnderPress(10f, 10f, 80f, 100f, 40f, 0.5f, 0.5f, 132f))
+        assertEquals(0f, fractionAt(10f, 80f, 40f), 0f)
+    }
 }
