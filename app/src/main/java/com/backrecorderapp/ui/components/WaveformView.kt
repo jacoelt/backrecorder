@@ -35,8 +35,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Test tag on the gesture surface. [WaveformView] draws its handles on a bare [Canvas], which
- * carries no semantics of its own, so an instrumented test has nothing to aim a drag at without it.
+ * Test tag on the drawn [Canvas], whose width is the waveform's drawn width. It carries no
+ * semantics of its own, so an instrumented test has nothing to aim a drag at without it. The
+ * gesture surface wraps it and is wider by `touchOverhang` on each side.
  */
 const val WAVEFORM_CANVAS_TEST_TAG = "waveform_canvas"
 
@@ -323,7 +324,8 @@ private fun Modifier.grabZonePlacement(
         SelectionHandle.START -> 0
         SelectionHandle.END -> WAVEFORM_TOTAL_HEIGHT.roundToPx() - heightPx
     }
-    layout(0, 0) {
+    // As wide as the parent, so the Box places it at x = 0 under RTL too; place() is not mirrored.
+    layout(constraints.maxWidth, 0) {
         val lineX = overhangPx + (fraction() * drawnWidth).roundToInt()
         placeable.place(lineX - halfWidthPx, y)
     }
