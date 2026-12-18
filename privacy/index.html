@@ -122,7 +122,7 @@
         Data sent to Google Drive, Firebase Crashlytics and Google Play is transmitted over encrypted connections provided by Google.
     </p>
     <p>
-        Android may back up the app’s settings to your own Google account (Android Auto Backup), including your choices in the app and, if Drive is connected, your Google account’s email address and identifier.
+        Android may back up the app’s data to your own Google account (Android Auto Backup). This can include your choices in the app, the app’s list of recording times (no audio), the hashed form of a redeemed access code and, if Drive is connected, your Google account’s email address and identifier.
         Recordings are never included in that backup.
     </p>
 
@@ -131,7 +131,7 @@
     <ul>
         <li>You may turn crash and error reports on or off at any time in <strong>Settings → Privacy</strong>.</li>
         <li>You may turn Drive uploads off, or disconnect Drive, at any time in the app’s Settings.</li>
-        <li>You may delete saved recordings using any file manager. Uninstalling the app deletes everything it stored on your device.</li>
+        <li>You may delete saved recordings using any file manager. Uninstalling the app deletes the data it keeps in its own storage, including the rolling buffer of recent audio; recordings you saved stay where you saved them until you delete them.</li>
         <li>If you uploaded files to your Google Drive, you can remove them from Google Drive.</li>
     </ul>
 
