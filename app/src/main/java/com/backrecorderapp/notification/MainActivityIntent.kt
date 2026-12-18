@@ -23,17 +23,25 @@ import com.backrecorderapp.MainActivity
 internal const val MAIN_ACTIVITY_CONTENT_FLAGS =
     Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
 
-internal fun mainActivityIntent(context: Context): Intent =
-    Intent(context, MainActivity::class.java).addFlags(MAIN_ACTIVITY_CONTENT_FLAGS)
+/** Opens the app with the audio about to be deleted selected (#239). */
+const val ACTION_SELECT_EXPIRING_AUDIO = "com.backrecorderapp.SELECT_EXPIRING_AUDIO"
+
+internal fun mainActivityIntent(context: Context, action: String? = null): Intent =
+    Intent(context, MainActivity::class.java).addFlags(MAIN_ACTIVITY_CONTENT_FLAGS).setAction(action)
 
 /**
  * [requestCode] only has to keep a notification's intent from colliding with a different one the
- * same component posts; identical intents may share it.
+ * same component posts; identical intents may share it. One carrying an [action] needs its own,
+ * since `FLAG_UPDATE_CURRENT` would otherwise rewrite another notification's intent with it.
  */
-internal fun mainActivityPendingIntent(context: Context, requestCode: Int = 0): PendingIntent =
+internal fun mainActivityPendingIntent(
+    context: Context,
+    requestCode: Int = 0,
+    action: String? = null
+): PendingIntent =
     PendingIntent.getActivity(
         context,
         requestCode,
-        mainActivityIntent(context),
+        mainActivityIntent(context, action),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )

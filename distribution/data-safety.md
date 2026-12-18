@@ -29,7 +29,7 @@ Premium only (`SubscriptionGate`), and only after the user connects Drive. The a
 
 | Data | Code | Gate |
 | ---- | ---- | ---- |
-| Audio: one-minute recording segments, uploaded to `BackRecorder/staging`. Segments older than 24 hours are deleted, except after a long interruption (an hour or more of stale audio, or a gap of 12 hours or more), when they are moved to `BackRecorder/recovery_<timestamp>` and kept until the user deletes them | `data/cloud/CloudSyncManager` (`handleStaleFiles`), `DriveCloudStorage.uploadSegment`, `moveToRecoveryFolder` | `CloudSyncManager.canSyncNow()`: upload mode not OFF, premium, Drive authorized, network allowed by the mode |
+| Audio: one-minute recording segments, uploaded to `BackRecorder/staging`. Segments recorded more than 72 hours ago are deleted (#239), except after a long interruption (an hour or more of stale audio, or a gap of 12 hours or more beyond the 72-hour limit), when they are moved to `BackRecorder/recovery_<timestamp>` and kept until the user deletes them | `data/cloud/CloudSyncManager` (`handleStaleFiles`), `DriveCloudStorage.uploadSegment`, `moveToRecoveryFolder` | `CloudSyncManager.canSyncNow()`: upload mode not OFF, premium, Drive authorized, network allowed by the mode |
 | Audio: a copy of each saved recording, uploaded to `BackRecorder/` | `data/cloud/SavedRecordingUploader` | The same conditions, checked by the uploader itself |
 | File metadata: staged segment file names, `segment_<timestamp>_<id>.m4a`, which carry the recording time; a saved recording's display name (sanitized); and a per-upload random id in `appProperties` | `DriveCloudStorage` | As above |
 
@@ -43,7 +43,7 @@ Premium only (`SubscriptionGate`), and only after the user connects Drive. The a
 
 | Data | Where |
 | ---- | ---- |
-| Audio recordings and waveforms | `cacheDir` (`SegmentManager`), pruned after 24 hours. A saved recording goes to the location the user picks in the system file picker. |
+| Audio recordings and waveforms | `cacheDir` (`SegmentManager`), pruned to the newest 24 hours of recorded audio, and nothing older than 72 hours (#239). A saved recording goes to the location the user picks in the system file picker. |
 | Segment index | Room database (`di/AppModule`) |
 | Settings, consent choices, the pinned Drive account id and email | DataStore `app_preferences` (`AppPreferences`, `ConsentRepository`). The account id and email are read from Drive's `about.get` to detect an account switch, and are never sent to the developer or Firebase (Android Auto Backup may include them in the user's own Google account backup, below). |
 | A redeemed complimentary code's digest | DataStore (`ComplimentaryAccessStore`) |

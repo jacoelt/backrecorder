@@ -61,7 +61,7 @@ class CloudSyncManager @Inject constructor(
          * Uploading is capped per tick so a full 24h backlog (~1440 segments, ~1 GB) drains over
          * several passes instead of one uninterruptible run that ignores every later cancellation
          * and transport change. At 20 per 30s a full backlog still clears in well under two hours,
-         * far inside the 24h eviction horizon.
+         * far inside the 72h age limit.
          */
         private const val MAX_UPLOADS_PER_TICK = 20
 
@@ -308,10 +308,9 @@ class CloudSyncManager @Inject constructor(
     }
 
     private suspend fun cleanupOldCloudSegments() {
-        val bufferCutoff = System.currentTimeMillis() - SegmentManager.BUFFER_DURATION_MS
         val cloudFiles = driveCloudStorage.listStagingFiles()
 
-        for (file in cloudFiles.filter { it.createdTime < bufferCutoff }) {
+        for (file in stagingFilesToPrune(cloudFiles, System.currentTimeMillis())) {
             try {
                 driveCloudStorage.deleteFile(file.id)
             } catch (e: CancellationException) {
@@ -335,10 +334,10 @@ class CloudSyncManager @Inject constructor(
         if (cloudFiles.isEmpty()) return true
 
         val now = System.currentTimeMillis()
-        val bufferStart = now - SegmentManager.BUFFER_DURATION_MS
+        val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
 
-        // Find files outside the 24h window
-        val staleFiles = cloudFiles.filter { it.createdTime < bufferStart }
+        // Files past the 72h age limit (#239)
+        val staleFiles = stagingFilesToPrune(cloudFiles, now)
         if (staleFiles.isEmpty()) {
             appPreferences.setPendingRecoveryFolder(null)
             return true
@@ -346,13 +345,13 @@ class CloudSyncManager @Inject constructor(
 
         // Span and gap use min/max rather than first/last: the list is ordered by Drive, and a
         // single out-of-order entry would otherwise invert the span and force a false recovery.
-        val oldest = staleFiles.minOf { it.createdTime }
-        val newest = staleFiles.maxOf { it.createdTime }
+        val oldest = staleFiles.minOf { it.recordedTime }
+        val newest = staleFiles.maxOf { it.recordedTime }
 
         // Thresholds: more than an hour of audio outside the window, or the newest stale file
         // sitting more than 12h before the window starts.
         val staleSpanHours = (newest - oldest) / HOUR_MS
-        val gapHours = (bufferStart - newest) / HOUR_MS
+        val gapHours = (ageCutoff - newest) / HOUR_MS
 
         val needsRecovery =
             staleSpanHours >= STALE_THRESHOLD_HOURS || gapHours >= STALE_GAP_THRESHOLD_HOURS
@@ -437,4 +436,17 @@ internal enum class SyncRefusal {
     NOT_ENTITLED,
     DRIVE_NOT_AUTHORIZED,
     NO_SUITABLE_NETWORK,
+}
+
+/**
+ * The staging files retention deletes (#239): those recorded more than
+ * [SegmentManager.MAX_SEGMENT_AGE_MS] ago. Only the age rule, not the device's 24h-of-audio
+ * budget: `staging` is found by name, so every install on the account shares it, and a file count
+ * would have two recording phones evict each other's copies. Age is the recording time read from
+ * the file's name, as the issue's rule says: a backlog uploaded days late would otherwise stay up
+ * to 72h past its upload.
+ */
+internal fun stagingFilesToPrune(files: List<DriveFileInfo>, now: Long): List<DriveFileInfo> {
+    val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
+    return files.filter { it.recordedTime < ageCutoff }
 }

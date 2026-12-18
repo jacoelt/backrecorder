@@ -3,6 +3,7 @@ package com.backrecorderapp.domain
 import com.backrecorderapp.data.billing.BillingRepository
 import com.backrecorderapp.data.billing.SubscriptionStatus
 import com.backrecorderapp.data.preferences.ComplimentaryAccessStore
+import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.di.ApplicationScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +27,7 @@ enum class BlockReason {
 class SubscriptionGate @Inject constructor(
     private val billingRepository: BillingRepository,
     private val complimentaryAccessStore: ComplimentaryAccessStore,
+    private val segmentManager: SegmentManager,
     @ApplicationScope scope: CoroutineScope
 ) {
     companion object {
@@ -45,16 +47,20 @@ class SubscriptionGate @Inject constructor(
                 status == SubscriptionStatus.TRIAL
     }
 
+    /**
+     * The free plan saves the newest 15 minutes of **recorded** audio, not the last 15 minutes of
+     * the clock (#239): measured against the clock, a free user whose recording stopped an hour
+     * ago — often not by their choice — could save nothing, with the audio still on the device.
+     */
     suspend fun checkSaveAccess(startTime: Long, endTime: Long): GateResult {
         if (isPremium()) return GateResult.Allowed
 
-        val now = System.currentTimeMillis()
         // One-minute grace: the selection start was computed against a
         // slightly-stale bufferEndTime, and the in-progress minute at the
         // recording edge may add extra seconds — both are acceptable.
-        val freeWindowStart = now - FREE_SAVE_LIMIT_MS - MINUTE_MS
+        val recordedSinceStart = segmentManager.recordedMsSince(startTime, System.currentTimeMillis())
 
-        return if (startTime >= freeWindowStart) {
+        return if (recordedSinceStart <= FREE_SAVE_LIMIT_MS + MINUTE_MS) {
             GateResult.Allowed
         } else {
             GateResult.Blocked(BlockReason.SAVE_RANGE_EXCEEDS_FREE_LIMIT)

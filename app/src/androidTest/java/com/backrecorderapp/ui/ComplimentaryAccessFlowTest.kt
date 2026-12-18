@@ -16,14 +16,17 @@ import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
 import com.backrecorderapp.data.billing.FakeBillingRepository
 import com.backrecorderapp.data.billing.SubscriptionStatus
+import com.backrecorderapp.data.db.SegmentDao
+import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.di.TEST_COMPLIMENTARY_CODE
 import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
-import com.backrecorderapp.ui.settings.REDEEM_CODE_FIELD_TEST_TAG
 import com.backrecorderapp.testing.PreferenceSnapshot
 import com.backrecorderapp.testing.cleanUpRule
+import com.backrecorderapp.testing.clearRecordedState
 import com.backrecorderapp.testing.createNotificationChannels
+import com.backrecorderapp.ui.settings.REDEEM_CODE_FIELD_TEST_TAG
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
@@ -54,6 +57,7 @@ class ComplimentaryAccessFlowTest {
     @Inject lateinit var appPreferences: AppPreferences
     @Inject lateinit var billing: FakeBillingRepository
     @Inject lateinit var subscriptionGate: SubscriptionGate
+    @Inject lateinit var segmentDao: SegmentDao
 
     private val preferences = PreferenceSnapshot()
 
@@ -62,6 +66,7 @@ class ComplimentaryAccessFlowTest {
 
     @get:Rule(order = 1)
     val cleanUpAfterwards = cleanUpRule(hiltRule) {
+        clearRecordedState(segmentDao)
         runBlocking { preferences.restoreAll() }
     }
 
@@ -122,6 +127,7 @@ class ComplimentaryAccessFlowTest {
         composeRule.onNodeWithText(string(R.string.upgrade_button))
             .performScrollTo().assertIsDisplayed()
         val before = System.currentTimeMillis()
+        seedTwoRecordedHours(before)
         assertTrue(
             runBlocking {
                 subscriptionGate.checkSaveAccess(before - (2 * 60 * 60 * 1000), before)
@@ -167,9 +173,28 @@ class ComplimentaryAccessFlowTest {
         }
 
         val now = System.currentTimeMillis()
+        seedTwoRecordedHours(now)
         val result = runBlocking {
             subscriptionGate.checkSaveAccess(now - (2 * 60 * 60 * 1000), now)
         }
         assertTrue(result is GateResult.Blocked)
+    }
+
+    /**
+     * Two hours of recorded audio ending at [now]. The free gate counts recorded minutes since
+     * #239, so a range over an empty buffer holds nothing to refuse.
+     */
+    private fun seedTwoRecordedHours(now: Long) = runBlocking {
+        segmentDao.insert(
+            SegmentEntity(
+                id = "two-hours",
+                filePath = "/nonexistent/two-hours.m4a",
+                waveformPath = "/nonexistent/two-hours.bin",
+                startTime = now - 2 * 60 * 60 * 1000L,
+                endTime = now,
+                durationMs = 2 * 60 * 60 * 1000L,
+                isComplete = true
+            )
+        )
     }
 }

@@ -16,11 +16,13 @@ import com.backrecorderapp.BackRecorderApp
 import com.backrecorderapp.R
 import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
+import com.backrecorderapp.data.preferences.RecordingStopReason
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.di.ApplicationScope
 import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.notification.mainActivityPendingIntent
+import com.backrecorderapp.retention.RetentionScheduler
 import com.backrecorderapp.service.recorder.AudioRecorder
 import com.backrecorderapp.service.recorder.AudioRecorderFactory
 import dagger.hilt.android.AndroidEntryPoint
@@ -126,6 +128,7 @@ class RecordingService : Service() {
     @Inject lateinit var audioRecorderFactory: AudioRecorderFactory
     @Inject lateinit var crashReporter: CrashReporter
     @Inject lateinit var liveWaveform: LiveWaveform
+    @Inject lateinit var retentionScheduler: RetentionScheduler
 
     /**
      * Where the open segment is closed from when the service stops (#62).
@@ -214,6 +217,7 @@ class RecordingService : Service() {
             // path, which already awaits it before stopping.
             serviceScope.launch {
                 clearCrashRecoveryFlag()
+                recordUserStop()
                 stopSelf(startId)
             }
             return START_NOT_STICKY
@@ -248,9 +252,11 @@ class RecordingService : Service() {
         // the collector only comes up inside startRecordingLoop() below (issue #47).
         flushCoordinator.reopen()
         _isRunning.value = true
+        retentionScheduler.onRecordingStarted()
 
         serviceScope.launch {
             try {
+                markSessionStarted()
                 startRecordingLoop()
             } catch (e: CancellationException) {
                 throw e
@@ -604,6 +610,15 @@ class RecordingService : Service() {
                 // on a launched coroutine takes the process down.
                 Log.e(TAG, "Could not close the segment that was open when the service stopped", e)
             }
+            // After the close, so the segment just finalized counts: nothing prunes a stopped
+            // buffer until the job this schedules (#239).
+            try {
+                retentionScheduler.reschedule()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not schedule the stopped buffer's retention", e)
+            }
         }
     }
 
@@ -659,6 +674,22 @@ class RecordingService : Service() {
         runCatching { appPreferences.setWasRecordingBeforeShutdown(false) }
             .exceptionOrNull()
             ?.let { Log.e(TAG, "Failed to clear the crash-recovery flag", it) }
+    }
+
+    /**
+     * A session is an unexpected stop until a stop path says otherwise, so a kill that reaches no
+     * stop path is still recognised as one (#239). Never fatal: the recording matters more.
+     */
+    private suspend fun markSessionStarted() {
+        runCatching { appPreferences.markRecordingStarted() }
+            .exceptionOrNull()
+            ?.let { Log.e(TAG, "Failed to record the session start", it) }
+    }
+
+    private suspend fun recordUserStop() {
+        runCatching { appPreferences.setRecordingStopReason(RecordingStopReason.USER) }
+            .exceptionOrNull()
+            ?.let { Log.e(TAG, "Failed to record the stop reason", it) }
     }
 
     private fun notifyRecordingStopped() {

@@ -22,6 +22,7 @@ import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.domain.SaveCoordinator
 import com.backrecorderapp.domain.SaveRecordingUseCase
 import com.backrecorderapp.domain.SubscriptionGate
+import com.backrecorderapp.retention.ExpiringAudioRequest
 import com.backrecorderapp.service.LiveWaveform
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -140,7 +141,8 @@ class MainViewModelPurchaseTest {
         subscriptionGate,
         analytics,
         NoOpCrashReporter,
-        LiveWaveform()
+        LiveWaveform(),
+        ExpiringAudioRequest()
     )
 
     @Test

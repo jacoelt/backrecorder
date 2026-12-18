@@ -10,7 +10,6 @@ import com.backrecorderapp.data.billing.SubscriptionStatus
 import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
-import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.service.RecordingService
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
 import com.backrecorderapp.testing.PreferenceSnapshot
@@ -237,12 +236,12 @@ class DriveSyncE2eTest {
         val rootId = folders!!.rootId
         val stagingId = folders.stagingId
 
-        // Two days old and spanning two hours: past the 24h buffer and over the one-hour span that
-        // makes CloudSyncManager rescue files instead of simply deleting them.
+        // Four days old and spanning two hours: past the 72h limit (#239) and over the one-hour span
+        // that makes CloudSyncManager rescue files instead of simply deleting them.
         val now = System.currentTimeMillis()
         val stale = listOf(
-            server.seedFile("stale-a.m4a", stagingId, now - hours(48)),
-            server.seedFile("stale-b.m4a", stagingId, now - hours(46))
+            server.seedFile("stale-a.m4a", stagingId, now - hours(96)),
+            server.seedFile("stale-b.m4a", stagingId, now - hours(94))
         )
 
         appPreferences.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
@@ -287,9 +286,7 @@ class DriveSyncE2eTest {
         assertFalse("The recovery folder itself is listed in staging", recovery.id in staging)
 
         // Now do what cleanup does, for real, and check the rescue held.
-        val cutoff = System.currentTimeMillis() - SegmentManager.BUFFER_DURATION_MS
-        driveCloudStorage.listStagingFiles()
-            .filter { it.createdTime < cutoff }
+        stagingFilesToPrune(driveCloudStorage.listStagingFiles(), System.currentTimeMillis())
             .forEach { driveCloudStorage.deleteFile(it.id) }
 
         assertNotNull("Buffer cleanup deleted the recovery folder", server.entry(recovery.id))

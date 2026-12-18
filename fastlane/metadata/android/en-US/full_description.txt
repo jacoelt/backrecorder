@@ -1,7 +1,7 @@
 Back Recorder works like a dashcam for audio. It records quietly in the background, keeps a rolling buffer, and lets you save the part you need after it happened.
 
 HOW IT WORKS
-• Start recording once and carry on with your day. Back Recorder keeps the most recent audio and discards the oldest automatically.
+• Start recording once and carry on with your day. Back Recorder keeps the most recent audio and discards the oldest automatically. If recording stops, the audio you already have is kept and the app warns you before it expires.
 • When something worth keeping happens, open the app and pick what to save: the last 5 minutes, 15 minutes, an hour, or drag the handles on the waveform to choose an exact range.
 • Save it as an audio file anywhere on your phone.
 
@@ -15,12 +15,13 @@ FREE
 • Save anything from the last 15 minutes
 
 PREMIUM
-• Save from the full 24-hour buffer
+• Save from the last 24 hours of recorded audio
 • Automatic backup to your own Google Drive, on Wi-Fi only or always
 • Starts with a free trial
 
 PRIVACY
 • Recordings stay on your device unless you turn on Google Drive backup, and they go only to your own Drive account.
+• Unsaved audio older than 3 days is deleted automatically, even if recording is stopped.
 • Crash reports and usage statistics are off unless you opt in.
 
 PLEASE RECORD RESPONSIBLY

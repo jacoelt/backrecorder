@@ -29,7 +29,7 @@ class SystemSaveFailureNotifier @Inject constructor(
         val intent = mainActivityPendingIntent(context)
 
         // The recovery channel, not the quiet cloud one: the audio is still only in the rolling
-        // buffer, and it is evicted after 24h unless the user saves it again.
+        // buffer, and the buffer's retention deletes it unless the user saves it again.
         val notification = NotificationCompat.Builder(context, BackRecorderApp.RECOVERY_CHANNEL_ID)
             .setContentTitle(context.getString(R.string.save_failed_title))
             .setContentText(context.getString(R.string.save_failed_text))

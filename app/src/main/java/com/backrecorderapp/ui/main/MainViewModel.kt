@@ -12,11 +12,13 @@ import com.backrecorderapp.data.cloud.CloudSyncManager
 import com.backrecorderapp.data.cloud.SavedRecordingUploader
 import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
+import com.backrecorderapp.data.preferences.RecordingStopReason
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.domain.BlockReason
 import com.backrecorderapp.domain.GateResult
+import com.backrecorderapp.domain.RecordedTimeline
 import com.backrecorderapp.domain.SaveClaim
 import com.backrecorderapp.domain.SaveCoordinator
 import com.backrecorderapp.domain.SaveOutcome
@@ -25,12 +27,17 @@ import com.backrecorderapp.data.billing.PlanQuery
 import com.backrecorderapp.data.billing.PurchaseFailure
 import com.backrecorderapp.data.billing.SubscriptionPlan
 import com.backrecorderapp.data.billing.SubscriptionPlans
+import com.backrecorderapp.data.waveform.WaveformRepository.Companion.SAMPLE_INTERVAL_MS
+import com.backrecorderapp.retention.ExpiringAudio
+import com.backrecorderapp.retention.ExpiringAudioRequest
+import com.backrecorderapp.retention.RetentionPlan
 import com.backrecorderapp.service.LiveSegmentWaveform
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,10 +54,14 @@ private const val MINUTE_MS = 60_000L
 private const val DEFAULT_SELECTION_MS = 5 * MINUTE_MS
 private const val TAG = "MainViewModel"
 
+private const val EXPIRY_REFRESH_MS = MINUTE_MS
+private const val MAX_SEGMENT_SAMPLES = 2 * SegmentManager.SEGMENT_DURATION_MS / SAMPLE_INTERVAL_MS
+
 private data class WaveformFrame(
     val segments: List<SegmentEntity>,
     val isRecording: Boolean,
     val liveSegmentOpen: Boolean,
+    val now: Long,
     val waveformData: FloatArray
 )
 
@@ -71,6 +82,8 @@ data class MainUiState(
     val waveformData: FloatArray = floatArrayOf(),
     val bufferStartTime: Long = 0L,
     val bufferEndTime: Long = 0L,
+    val timeline: RecordedTimeline = RecordedTimeline.EMPTY,
+    val expiringAudio: ExpiringAudio? = null,
     val selectionStartTime: Long = 0L,
     val selectionEndTime: Long = 0L,
     val selectionFollowsLive: Boolean = false,
@@ -96,6 +109,8 @@ data class MainUiState(
             waveformData.contentEquals(other.waveformData) &&
             bufferStartTime == other.bufferStartTime &&
             bufferEndTime == other.bufferEndTime &&
+            timeline == other.timeline &&
+            expiringAudio == other.expiringAudio &&
             selectionStartTime == other.selectionStartTime &&
             selectionEndTime == other.selectionEndTime &&
             selectionFollowsLive == other.selectionFollowsLive &&
@@ -120,6 +135,8 @@ data class MainUiState(
         result = 31 * result + waveformData.contentHashCode()
         result = 31 * result + bufferStartTime.hashCode()
         result = 31 * result + bufferEndTime.hashCode()
+        result = 31 * result + timeline.hashCode()
+        result = 31 * result + (expiringAudio?.hashCode() ?: 0)
         result = 31 * result + selectionStartTime.hashCode()
         result = 31 * result + selectionEndTime.hashCode()
         result = 31 * result + selectionFollowsLive.hashCode()
@@ -153,7 +170,8 @@ class MainViewModel @Inject constructor(
     private val subscriptionGate: SubscriptionGate,
     private val analytics: Analytics,
     private val crashReporter: CrashReporter,
-    private val liveWaveform: LiveWaveform
+    private val liveWaveform: LiveWaveform,
+    private val expiringAudioRequest: ExpiringAudioRequest
 ) : ViewModel() {
 
     /**
@@ -216,7 +234,8 @@ class MainViewModel @Inject constructor(
      * The length the user asked for, which a following selection grows to before it slides
      * (#197): a "15 min" tapped three minutes into a session is clamped to the buffer's start,
      * and sliding at that clamped length would save only those three minutes forever. Set with
-     * every selection change; main-thread only.
+     * every selection change; main-thread only. In **recorded** time (#239), so a window sliding
+     * across a pause keeps the audio it holds rather than the clock span.
      */
     private var requestedSelectionLength = 0L
 
@@ -229,6 +248,21 @@ class MainViewModel @Inject constructor(
         observeKeepAliveTip()
         observeCloudUploadFailures()
         observeSave()
+        observeExpiringAudioRequests()
+    }
+
+    /** A tap on the expiry warning, applied once the buffer it refers to has been loaded. */
+    private fun observeExpiringAudioRequests() {
+        viewModelScope.launch {
+            combine(expiringAudioRequest.pending, uiState.map { it.segments.isNotEmpty() }) { pending, loaded ->
+                pending && loaded
+            }.collect { ready ->
+                if (ready) {
+                    expiringAudioRequest.consume()
+                    selectExpiringAudio()
+                }
+            }
+        }
     }
 
     private fun observeSave() {
@@ -274,14 +308,15 @@ class MainViewModel @Inject constructor(
             ) { (segments, fileWaveforms), isRecording, live ->
                 val liveSegmentOpen = live != null &&
                     segments.any { it.id == live.segmentId && !it.isComplete }
+                val now = System.currentTimeMillis()
                 WaveformFrame(
                     segments,
                     isRecording,
                     liveSegmentOpen,
-                    assembleWaveform(segments, fileWaveforms, live)
+                    now,
+                    assembleWaveform(segments, fileWaveforms, live, now)
                 )
-            }.collect { (segments, isRecording, liveSegmentOpen, waveformData) ->
-                val now = System.currentTimeMillis()
+            }.collect { (segments, isRecording, liveSegmentOpen, now, waveformData) ->
                 val bufferStart = segments.minOfOrNull { it.startTime } ?: now
                 val bufferEnd = segments.maxOfOrNull { it.endTime.takeIf { e -> e > 0 } ?: now } ?: now
                 val previous = _uiState.value
@@ -305,7 +340,9 @@ class MainViewModel @Inject constructor(
                 edgeWasLive = edgeIsLive
 
                 val selectionEnd = when {
-                    previous.selectionEndTime == 0L -> bufferEnd
+                    // Both ends wait for the first segment: an end set on an empty buffer would sit
+                    // before the start the first segment gives, an inverted selection.
+                    previous.selectionEndTime == 0L -> if (segments.isEmpty()) 0L else bufferEnd
                     // Snapped, not maxOf: the finalized end is stamped on another thread and
                     // can land a few ms before the last clock-based edge.
                     selectionFollowsLiveEdge && !edgeIsLive -> bufferEnd
@@ -315,12 +352,13 @@ class MainViewModel @Inject constructor(
                 // A following selection slides as a window (#197): the free gate checks the start
                 // against now, so an end that grew alone turned a free "15 min" into an upgrade
                 // prompt about a minute later.
+                val timeline = RecordedTimeline.of(segments, bufferEnd)
                 val selectionStart = when {
                     previous.selectionStartTime == 0L -> {
                         requestedSelectionLength = DEFAULT_SELECTION_MS
-                        (bufferEnd - DEFAULT_SELECTION_MS).coerceAtLeast(bufferStart)
+                        timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS)
                     }
-                    selectionFollowsLiveEdge -> windowStart(selectionEnd, bufferStart, previous)
+                    selectionFollowsLiveEdge -> windowStart(selectionEnd, timeline, previous)
                     else -> previous.selectionStartTime
                 }
 
@@ -330,12 +368,44 @@ class MainViewModel @Inject constructor(
                     waveformData = waveformData,
                     bufferStartTime = bufferStart,
                     bufferEndTime = bufferEnd,
+                    timeline = timeline,
+                    expiringAudio = expiringAudioOf(segments, isRecording, now),
                     selectionStartTime = selectionStart,
                     selectionEndTime = selectionEnd,
                     selectionFollowsLive = isRecording && edgeIsLive && selectionEnd >= bufferEnd
                 )
             }
         }
+    }
+
+    private fun expiringAudioOf(segments: List<SegmentEntity>, isRecording: Boolean, now: Long): ExpiringAudio? =
+        if (isRecording) null else RetentionPlan.expiringAudio(segments.filter { it.isComplete }, now)
+
+    /**
+     * Re-reads the expiry banner once a minute while the screen is STARTED: nothing else changes
+     * a stopped buffer, so without a clock the banner would only appear when Room next emitted.
+     */
+    suspend fun collectExpiryClock() {
+        while (true) {
+            val state = _uiState.value
+            val expiring = expiringAudioOf(state.segments, state.isRecording, System.currentTimeMillis())
+            if (expiring != state.expiringAudio) {
+                _uiState.value = _uiState.value.copy(expiringAudio = expiring)
+            }
+            delay(EXPIRY_REFRESH_MS)
+        }
+    }
+
+    /** The banner's "Select it" and the expiry warning's tap: select exactly what is about to go. */
+    fun selectExpiringAudio() {
+        val state = _uiState.value
+        val expiring = expiringAudioOf(state.segments, state.isRecording, System.currentTimeMillis()) ?: return
+        requestedSelectionLength = recordedLength(state, expiring.start, expiring.end)
+        _uiState.value = state.copy(
+            selectionStartTime = expiring.start,
+            selectionEndTime = expiring.end,
+            selectionFollowsLive = false
+        )
     }
 
     private fun observeRecoveryMessages() {
@@ -404,16 +474,32 @@ class MainViewModel @Inject constructor(
     private fun assembleWaveform(
         segments: List<SegmentEntity>,
         fileWaveforms: List<FloatArray>,
-        live: LiveSegmentWaveform?
+        live: LiveSegmentWaveform?,
+        now: Long
     ): FloatArray {
         val retired = retiredLiveWaveform
+        var previousEnd: Long? = null
         val parts = segments.mapIndexed { index, segment ->
             val file = fileWaveforms[index]
-            when {
+            val amplitudes = when {
                 segment.id == live?.segmentId -> live.amplitudes
                 segment.id == retired?.segmentId && file.isEmpty() -> retired.amplitudes
                 else -> file
             }
+            // Each segment gets the width of the audio it holds (#239): the handles map a position
+            // to a time through recorded duration, so the drawing has to use the same axis. A
+            // repaired orphan has no waveform file at all (#195) and would otherwise take none.
+            val end = if (segment.isComplete && segment.endTime > 0) segment.endTime else now
+            // Capped: an orphan the tidy has not reached yet still ends at "now" (#195), however
+            // many days ago it started.
+            val samples = ((end - segment.startTime) / SAMPLE_INTERVAL_MS).coerceIn(0L, MAX_SEGMENT_SAMPLES)
+            // A hole too short to be a pause belongs to its span and is counted as recorded time,
+            // so it is drawn, as the silence it is, rather than letting the bars after it drift.
+            val hole = previousEnd?.let { segment.startTime - it }
+                ?.takeIf { it in 1..RecordedTimeline.GAP_THRESHOLD_MS } ?: 0L
+            previousEnd = maxOf(previousEnd ?: end, end)
+            val resampled = resample(amplitudes, samples.toInt())
+            if (hole == 0L) resampled else FloatArray((hole / SAMPLE_INTERVAL_MS).toInt()) + resampled
         }
         val result = FloatArray(parts.sumOf { it.size })
         var offset = 0
@@ -424,36 +510,55 @@ class MainViewModel @Inject constructor(
         return result
     }
 
-    fun updateSelectionStart(fraction: Float) {
+    /**
+     * [time] is the moment under the start handle, which the view reads off the same
+     * gap-collapsed axis it draws (#239). A handle released over a gap marker arrives on one of
+     * its two edges, and the minute snap can still push it into the gap; it is moved out again
+     * here, to the start of the span after it.
+     */
+    fun updateSelectionStart(time: Long) {
         val state = _uiState.value
-        val range = state.bufferEndTime - state.bufferStartTime
-        if (range <= 0) return
-        val raw = state.bufferStartTime + (fraction * range).toLong()
+        if (state.bufferEndTime <= state.bufferStartTime) return
         // Floor to previous minute so the start always rounds outward (earlier),
         // preserving any audio the user dragged near.
-        val snapped = (raw / MINUTE_MS) * MINUTE_MS
-        val clamped = snapped.coerceIn(state.bufferStartTime, state.selectionEndTime - MINUTE_MS)
-        requestedSelectionLength = state.selectionEndTime - clamped
+        val snapped = (time / MINUTE_MS) * MINUTE_MS
+        val latest = state.selectionEndTime - MINUTE_MS
+        // A selection under a minute ("Select it" on a short session) has no room to move.
+        if (latest < state.bufferStartTime) return
+        val bounded = snapped.coerceIn(state.bufferStartTime, latest)
+        // Out of a gap forward, unless that would leave less than a minute before the end.
+        val clamped = state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.AFTER)
+            .takeIf { it <= latest }
+            ?: state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.BEFORE)
+        requestedSelectionLength = recordedLength(state, clamped, state.selectionEndTime)
         _uiState.value = state.copy(selectionStartTime = clamped)
     }
 
-    fun updateSelectionEnd(fraction: Float) {
+    /** The end handle's counterpart of [updateSelectionStart]; out of a gap means back to the span before it. */
+    fun updateSelectionEnd(time: Long) {
         val state = _uiState.value
-        val range = state.bufferEndTime - state.bufferStartTime
-        if (range <= 0) return
-        val raw = state.bufferStartTime + (fraction * range).toLong()
+        if (state.bufferEndTime <= state.bufferStartTime) return
         // Ceil to next minute so the end always rounds outward (later). The
         // clamp to bufferEndTime then lets the user reach the currently-recording
         // minute even when bufferEndTime is not on a minute boundary (issue #7).
-        val snapped = ((raw + MINUTE_MS - 1) / MINUTE_MS) * MINUTE_MS
-        val clamped = snapped.coerceIn(state.selectionStartTime + MINUTE_MS, state.bufferEndTime)
-        requestedSelectionLength = clamped - state.selectionStartTime
+        val snapped = ((time + MINUTE_MS - 1) / MINUTE_MS) * MINUTE_MS
+        val earliest = state.selectionStartTime + MINUTE_MS
+        if (earliest > state.bufferEndTime) return
+        val bounded = snapped.coerceIn(earliest, state.bufferEndTime)
+        val clamped = state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.BEFORE)
+            .takeIf { it >= earliest }
+            ?: state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.AFTER)
+        requestedSelectionLength = recordedLength(state, state.selectionStartTime, clamped)
         _uiState.value = state.copy(
             selectionEndTime = clamped,
             selectionFollowsLive = followsLiveEdge(state, clamped)
         )
     }
 
+    /**
+     * Presets count **recorded** minutes (#239): "Last 5 min" is the last five minutes of audio,
+     * reaching back across a pause if it has to.
+     */
     fun selectLastDuration(durationMs: Long) {
         val state = _uiState.value
         if (state.bufferEndTime <= state.bufferStartTime) return
@@ -462,7 +567,7 @@ class MainViewModel @Inject constructor(
         // handles only). While recording, end at the wall clock: bufferEndTime trails
         // it by up to one amplitude sample (WaveformRepository.SAMPLE_INTERVAL_MS).
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
-        val start = (end - durationMs).coerceAtLeast(state.bufferStartTime)
+        val start = state.timeline.timeBefore(end, durationMs).coerceAtLeast(state.bufferStartTime)
         requestedSelectionLength = durationMs
 
         _uiState.value = state.copy(
@@ -476,7 +581,7 @@ class MainViewModel @Inject constructor(
         val state = _uiState.value
         if (state.bufferEndTime <= state.bufferStartTime) return
         val end = if (state.isRecording) System.currentTimeMillis() else state.bufferEndTime
-        requestedSelectionLength = end - state.bufferStartTime
+        requestedSelectionLength = recordedLength(state, state.bufferStartTime, end)
         _uiState.value = state.copy(
             selectionStartTime = state.bufferStartTime,
             selectionEndTime = end,
@@ -486,19 +591,28 @@ class MainViewModel @Inject constructor(
 
     /**
      * Where a following selection starts once its end is [selectionEnd]: pinned to the buffer's
-     * start while shorter than [requestedSelectionLength], sliding at that length after.
+     * start while shorter than [requestedSelectionLength], sliding at that length after. The
+     * length is recorded audio, so a start sliding into a pause jumps to the start of the session
+     * after it rather than stopping in the gap (#239).
      */
-    private fun windowStart(selectionEnd: Long, bufferStart: Long, previous: MainUiState): Long {
+    private fun windowStart(selectionEnd: Long, timeline: RecordedTimeline, previous: MainUiState): Long {
         // At least a minute once the buffer is: the drag handlers clamp the end to start + 1 min
         // and throw on a narrower window, which a Select all tapped in the buffer's first minute
         // would otherwise keep for the session. A buffer still younger than a minute clamps the
-        // window to bufferStart, and a drag there still throws, as it did before #197.
+        // window to bufferStart, and a drag there does nothing.
         val length = (
             requestedSelectionLength.takeIf { it > 0 }
                 ?: (previous.selectionEndTime - previous.selectionStartTime)
             ).coerceAtLeast(MINUTE_MS)
-        return (selectionEnd - length).coerceAtLeast(bufferStart)
+        return timeline.timeBefore(selectionEnd, length)
     }
+
+    /**
+     * Recorded audio from [start] to [end]. An end past the buffer's edge is the wall clock while
+     * recording, ahead of the last tick, and that stretch is audio too.
+     */
+    private fun recordedLength(state: MainUiState, start: Long, end: Long): Long =
+        state.timeline.recordedBetween(start, end) + (end - maxOf(state.bufferEndTime, start)).coerceAtLeast(0)
 
     private fun followsLiveEdge(state: MainUiState, selectionEnd: Long): Boolean =
         state.isRecording && edgeWasLive && selectionEnd >= state.bufferEndTime
@@ -507,6 +621,8 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val isCurrentlyRecording = _uiState.value.isRecording
             if (isCurrentlyRecording) {
+                // Before the stop, so the retention job the stop schedules reads it (#239).
+                writePreference("stop reason") { appPreferences.setRecordingStopReason(RecordingStopReason.USER) }
                 RecordingService.stop(context)
                 writePreference("recovery flag") { appPreferences.setWasRecordingBeforeShutdown(false) }
             } else {
@@ -680,7 +796,7 @@ class MainViewModel @Inject constructor(
         }
         val now = System.currentTimeMillis()
         val start = if (state.selectionFollowsLive) {
-            windowStart(now, state.bufferStartTime, state)
+            windowStart(now, RecordedTimeline.of(state.segments, now), state)
         } else {
             state.selectionStartTime
         }
@@ -859,4 +975,12 @@ class MainViewModel @Inject constructor(
     fun dismissCloudUploadError() {
         _uiState.value = _uiState.value.copy(cloudUploadError = null)
     }
+}
+
+/** [amplitudes] stretched or squeezed to [size] samples, nearest-neighbour; silence when there are none. */
+internal fun resample(amplitudes: FloatArray, size: Int): FloatArray {
+    if (size <= 0) return floatArrayOf()
+    if (amplitudes.size == size) return amplitudes
+    if (amplitudes.isEmpty()) return FloatArray(size)
+    return FloatArray(size) { i -> amplitudes[(i.toLong() * amplitudes.size / size).toInt()] }
 }

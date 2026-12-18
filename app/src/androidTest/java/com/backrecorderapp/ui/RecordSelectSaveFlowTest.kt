@@ -457,16 +457,17 @@ class RecordSelectSaveFlowTest {
      * past the end of its (deliberately short) audio and produce an empty track.
      */
     private fun seedHistory(): Long {
-        val now = System.currentTimeMillis()
-        // Step back a minute when the clock has only just crossed a boundary. The live segment
-        // then always opens well clear of the history's end, which is what makes the end-handle
-        // clamp assertion discriminate instead of passing on a coincidence.
-        val flooredNow = (now / MINUTE_MS) * MINUTE_MS
-        val historyEnd = if (now - flooredNow > MIN_LIVE_SEGMENT_GAP_MS) {
-            flooredNow
-        } else {
-            flooredNow - MINUTE_MS
+        // The live segment must open well clear of the history's end, which is what makes the
+        // end-handle clamp assertion discriminate instead of passing on a coincidence — but under
+        // a minute after it, or the two are separate sessions with a pause marker between them
+        // (#239) and the drags below, aimed on a straight time axis, land somewhere else. So seed
+        // only in the first part of a minute, waiting for the next one when it is too late.
+        var now = System.currentTimeMillis()
+        if (now % MINUTE_MS !in MIN_LIVE_SEGMENT_GAP_MS..MAX_SEEDING_OFFSET_MS) {
+            Thread.sleep((MINUTE_MS - now % MINUTE_MS + MIN_LIVE_SEGMENT_GAP_MS + 500).mod(MINUTE_MS))
+            now = System.currentTimeMillis()
         }
+        val historyEnd = (now / MINUTE_MS) * MINUTE_MS
         val start = historyEnd - HISTORY_SPAN_MS
         runBlocking {
             for (index in 0 until HISTORY_SEGMENTS) {
@@ -773,6 +774,9 @@ class RecordSelectSaveFlowTest {
          * proves has to be wider than that slack or the assertion would hold either way.
          */
         const val MIN_LIVE_SEGMENT_GAP_MS = 3_000L
+
+        /** Leaves the app 40 s to start recording before the history and the live audio part (#239). */
+        const val MAX_SEEDING_OFFSET_MS = 20_000L
         const val LABEL_TRUNCATION_SLACK_MS = 1_000L
 
         /** Mirrors `WaveformView`'s private zone geometry, so a press lands on a handle tab. */

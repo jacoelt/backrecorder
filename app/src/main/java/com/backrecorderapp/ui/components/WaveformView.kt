@@ -13,8 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -25,13 +27,18 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.backrecorderapp.R
+import com.backrecorderapp.domain.RecordedTimeline
 import com.backrecorderapp.util.TimeUtils
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -49,6 +56,7 @@ private val WAVEFORM_TOTAL_HEIGHT =
     LABEL_ROW_HEIGHT + HANDLE_ZONE_HEIGHT + 150.dp + HANDLE_ZONE_HEIGHT + LABEL_ROW_HEIGHT
 private val HANDLE_GRAB_HALF_WIDTH = 48.dp
 private val GESTURE_EXCLUSION_HEIGHT = 100.dp
+private val GAP_MARKER_WIDTH = 16.dp
 
 @Composable
 fun WaveformView(
@@ -57,11 +65,12 @@ fun WaveformView(
     bufferEndTime: Long,
     selectionStartTime: Long,
     selectionEndTime: Long,
-    onSelectionStartChanged: (Float) -> Unit,
-    onSelectionEndChanged: (Float) -> Unit,
+    onSelectionStartChanged: (Long) -> Unit,
+    onSelectionEndChanged: (Long) -> Unit,
     modifier: Modifier = Modifier,
     touchOverhang: Dp = 0.dp,
     selectionFollowsLive: Boolean = false,
+    timeline: RecordedTimeline = RecordedTimeline.fromIntervals(listOf(bufferStartTime to bufferEndTime)),
 ) {
     val waveformColor = MaterialTheme.colorScheme.onSurfaceVariant
     val selectionColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
@@ -70,15 +79,22 @@ fun WaveformView(
     // indicator's colour says so.
     val startHandleColor = if (selectionFollowsLive) MaterialTheme.colorScheme.error else handleColor
     val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    val timeRange = bufferEndTime - bufferStartTime
+    val gapColor = MaterialTheme.colorScheme.outline
+    val gapLabelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val textMeasurer = rememberTextMeasurer()
+    val gapLabels = timeline.gaps.map {
+        stringResource(R.string.waveform_gap_label, TimeUtils.compactDuration(it.duration))
+    }
 
-    val selectionStartFraction = if (timeRange > 0) {
-        ((selectionStartTime - bufferStartTime).toFloat() / timeRange).coerceIn(0f, 1f)
-    } else 0f
-
-    val selectionEndFraction = if (timeRange > 0) {
-        ((selectionEndTime - bufferStartTime).toFloat() / timeRange).coerceIn(0f, 1f)
-    } else 1f
+    // The axis needs the drawn width, which only layout knows; the gesture loop and the drawing
+    // both rebuild it from the width they are handed, so this one only feeds the fractions below.
+    var drawnWidthPx by remember { mutableFloatStateOf(0f) }
+    val gapMarkerWidthPx = with(LocalDensity.current) { GAP_MARKER_WIDTH.toPx() }
+    val axis = remember(timeline, drawnWidthPx, gapMarkerWidthPx) {
+        WaveformAxis(timeline, drawnWidthPx, gapMarkerWidthPx)
+    }
+    val selectionStartFraction = fractionOf(axis.xOf(selectionStartTime), drawnWidthPx, default = 0f)
+    val selectionEndFraction = fractionOf(axis.xOf(selectionEndTime), drawnWidthPx, default = 1f)
 
     val downsampled = remember(waveformData) {
         downsampleAmplitudes(waveformData, 800)
@@ -86,6 +102,7 @@ fun WaveformView(
 
     // Captured-by-reference so the gesture loop reads the latest values
     // without restarting the pointerInput coroutine.
+    val currentAxis by rememberUpdatedState(axis)
     val currentStartFraction by rememberUpdatedState(selectionStartFraction)
     val currentEndFraction by rememberUpdatedState(selectionEndFraction)
     val onStartChanged by rememberUpdatedState(onSelectionStartChanged)
@@ -120,9 +137,11 @@ fun WaveformView(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
                         val fraction = fractionAt(change.position.x, size.width.toFloat(), overhangPx)
+                        val drawnWidth = size.width - 2 * overhangPx
+                        val time = currentAxis.timeAt(fraction * drawnWidth, handle)
                         when (handle) {
-                            SelectionHandle.START -> onStartChanged(fraction)
-                            SelectionHandle.END -> onEndChanged(fraction)
+                            SelectionHandle.START -> onStartChanged(time)
+                            SelectionHandle.END -> onEndChanged(time)
                         }
                         change.consume()
                     }
@@ -155,14 +174,16 @@ fun WaveformView(
                     .height(LABEL_ROW_HEIGHT)
                     .padding(horizontal = 4.dp),
             ) {
+                // The date only matters once the selection reaches into another day (#239).
+                val showDay = TimeUtils.daysAgo(selectionStartTime, selectionEndTime) != 0
                 Text(
-                    text = TimeUtils.formatTime(selectionStartTime),
+                    text = handleLabel(selectionStartTime, showDay),
                     style = MaterialTheme.typography.labelSmall,
                     color = startHandleColor
                 )
                 Box(modifier = Modifier.weight(1f))
                 Text(
-                    text = TimeUtils.formatTime(selectionEndTime),
+                    text = handleLabel(selectionEndTime, showDay),
                     style = MaterialTheme.typography.labelSmall,
                     color = handleColor
                 )
@@ -182,12 +203,19 @@ fun WaveformView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    val duration = TimeUtils.durationString(selectionEndTime - selectionStartTime)
+                    val recorded = TimeUtils.durationString(
+                        timeline.recordedBetween(selectionStartTime, selectionEndTime)
+                    )
+                    val span = TimeUtils.compactDuration(selectionEndTime - selectionStartTime)
+                    val spansGap = timeline.gapsWithin(selectionStartTime, selectionEndTime).isNotEmpty()
                     Text(
-                        text = if (selectionFollowsLive) {
-                            stringResource(R.string.waveform_selection_following_live, duration)
-                        } else {
-                            stringResource(R.string.waveform_selection_length, duration)
+                        text = when {
+                            selectionFollowsLive && spansGap ->
+                                stringResource(R.string.waveform_selection_following_live_across_gap, recorded, span)
+                            selectionFollowsLive ->
+                                stringResource(R.string.waveform_selection_following_live, recorded)
+                            spansGap -> stringResource(R.string.waveform_selection_across_gap, recorded, span)
+                            else -> stringResource(R.string.waveform_selection_length, recorded)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = handleColor
@@ -208,8 +236,10 @@ fun WaveformView(
                     .testTag(WAVEFORM_CANVAS_TEST_TAG)
                     .fillMaxWidth()
                     .height(WAVEFORM_TOTAL_HEIGHT)
+                    .onSizeChanged { drawnWidthPx = it.width.toFloat() }
             ) {
                 val canvasWidth = size.width
+                val drawAxis = WaveformAxis(timeline, canvasWidth, gapMarkerWidthPx)
                 val canvasHeight = size.height
                 val handleZonePx = HANDLE_ZONE_HEIGHT.toPx()
                 val labelPx = LABEL_ROW_HEIGHT.toPx()
@@ -219,34 +249,41 @@ fun WaveformView(
                 val centerY = waveformTop + waveformHeight / 2
 
                 // Selection region
-                val selStartX = selectionStartFraction * canvasWidth
-                val selEndX = selectionEndFraction * canvasWidth
+                val selStartX = drawAxis.xOf(selectionStartTime)
+                val selEndX = drawAxis.xOf(selectionEndTime)
                 drawRect(
                     color = selectionColor,
                     topLeft = Offset(selStartX, waveformTop),
                     size = Size(selEndX - selStartX, waveformHeight)
                 )
 
-                // Waveform bars
+                // Waveform bars, laid out on recorded time: a pause takes no width but its marker's.
                 if (downsampled.isNotEmpty()) {
-                    val barWidth = canvasWidth / downsampled.size
+                    val barWidth = drawAxis.recordedWidth / downsampled.size
                     for (i in downsampled.indices) {
                         val amplitude = downsampled[i]
                         val barHeight = amplitude * waveformHeight * 0.8f
-                        val x = i * barWidth
+                        val x = drawAxis.xOfRecordedFraction((i + 0.5f) / downsampled.size)
 
                         drawLine(
                             color = waveformColor,
-                            start = Offset(x + barWidth / 2, centerY - barHeight / 2),
-                            end = Offset(x + barWidth / 2, centerY + barHeight / 2),
+                            start = Offset(x, centerY - barHeight / 2),
+                            end = Offset(x, centerY + barHeight / 2),
                             strokeWidth = (barWidth * 0.6f).coerceAtLeast(1f)
                         )
                     }
                 }
 
-                // Hourly tick marks
-                if (timeRange > 0) {
-                    drawHourlyTicks(bufferStartTime, bufferEndTime, canvasWidth, waveformBottom, tickColor)
+                drawAxis.gapLefts().forEachIndexed { index, left ->
+                    drawGapMarker(left, drawAxis.gapWidth, waveformTop, waveformBottom, gapColor)
+                    val label = textMeasurer.measure(gapLabels[index], gapLabelStyle)
+                    val labelX = (left + drawAxis.gapWidth / 2 - label.size.width / 2)
+                        .coerceIn(0f, (canvasWidth - label.size.width).coerceAtLeast(0f))
+                    drawText(label, topLeft = Offset(labelX, waveformTop + 4f))
+                }
+
+                if (!timeline.isEmpty) {
+                    drawHourlyTicks(timeline, drawAxis, waveformBottom, tickColor)
                 }
 
                 // Cursor lines through waveform zone
@@ -347,29 +384,57 @@ private fun Modifier.grabZonePlacement(
     }
 }
 
+/** Hour boundaries that fall inside recorded audio; one inside a pause has no place on the axis. */
 private fun DrawScope.drawHourlyTicks(
-    startTime: Long,
-    endTime: Long,
-    canvasWidth: Float,
+    timeline: RecordedTimeline,
+    axis: WaveformAxis,
     waveformBottom: Float,
     tickColor: Color
 ) {
-    val timeRange = endTime - startTime
-    val firstHour = ((startTime / 3_600_000) + 1) * 3_600_000
+    for (span in timeline.spans) {
+        var tickTime = ((span.start / 3_600_000) + 1) * 3_600_000
+        while (tickTime < span.end) {
+            val x = axis.xOf(tickTime)
+            drawLine(
+                color = tickColor,
+                start = Offset(x, waveformBottom - 12f),
+                end = Offset(x, waveformBottom),
+                strokeWidth = 1f
+            )
+            tickTime += 3_600_000
+        }
+    }
+}
 
-    var tickTime = firstHour
-    while (tickTime < endTime) {
-        val fraction = (tickTime - startTime).toFloat() / timeRange
-        val x = fraction * canvasWidth
+/** A zigzag down the middle of the marker's slot, so a pause reads as a break, not as silence. */
+private fun DrawScope.drawGapMarker(left: Float, width: Float, top: Float, bottom: Float, color: Color) {
+    val centerX = left + width / 2
+    val amplitude = width / 4
+    val step = 8f
+    val path = Path().apply {
+        moveTo(centerX, top)
+        var y = top
+        var toRight = true
+        while (y < bottom) {
+            y = minOf(y + step, bottom)
+            lineTo(if (toRight) centerX + amplitude else centerX - amplitude, y)
+            toRight = !toRight
+        }
+    }
+    drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+}
 
-        drawLine(
-            color = tickColor,
-            start = Offset(x, waveformBottom - 12f),
-            end = Offset(x, waveformBottom),
-            strokeWidth = 1f
-        )
+private fun fractionOf(x: Float, width: Float, default: Float): Float =
+    if (width > 0f) (x / width).coerceIn(0f, 1f) else default
 
-        tickTime += 3_600_000
+@Composable
+private fun handleLabel(time: Long, showDay: Boolean): String {
+    val clock = TimeUtils.formatTime(time)
+    if (!showDay) return clock
+    return when (TimeUtils.daysAgo(time, System.currentTimeMillis())) {
+        0 -> stringResource(R.string.waveform_day_today, clock)
+        1 -> stringResource(R.string.waveform_day_yesterday, clock)
+        else -> TimeUtils.formatDayAndTime(time)
     }
 }
 
