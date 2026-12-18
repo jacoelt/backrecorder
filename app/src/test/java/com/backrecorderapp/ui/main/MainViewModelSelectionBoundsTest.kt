@@ -12,10 +12,12 @@ import com.backrecorderapp.domain.SaveCoordinator
 import com.backrecorderapp.retention.ExpiringAudioRequest
 import com.backrecorderapp.service.LiveWaveform
 import com.backrecorderapp.service.RecordingService
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,6 +52,7 @@ class MainViewModelSelectionBoundsTest {
     private val secondSession = session("b", secondStart, 10)
     private val segments = MutableStateFlow(session("a", firstStart, 2) + secondSession)
     private val isRunning = MutableStateFlow(false)
+    private val liveWaveform = LiveWaveform()
     private val segmentManager = mockk<SegmentManager>(relaxed = true)
 
     @Before
@@ -128,6 +131,44 @@ class MainViewModelSelectionBoundsTest {
     }
 
     @Test
+    fun `a prune while a save holds its claim leaves the selection to the save, then fits it once the claim is released`() = runTest {
+        val preflight = CompletableDeferred<List<SegmentEntity>>()
+        coEvery { segmentManager.getSegmentsInRange(any(), any()) } coAnswers { preflight.await() }
+        val viewModel = openScreen()
+        viewModel.updateSelectionStart(firstStart)
+        viewModel.updateSelectionEnd(firstEnd)
+        viewModel.requestSave()
+
+        segments.value = secondSession
+        advanceUntilIdle()
+        assertEquals(firstStart to firstEnd, viewModel.selection())
+
+        preflight.complete(emptyList())
+        advanceUntilIdle()
+        assertEquals(secondEnd - 5 * minute to secondEnd, viewModel.selection())
+    }
+
+    @Test
+    fun `the default a pruned selection falls back to keeps its five minutes as it follows the live edge`() = runTest {
+        segments.value = segments.value +
+            segment("live", System.currentTimeMillis() - 3 * minute, 0L, isComplete = false)
+        isRunning.value = true
+        val viewModel = openScreen()
+        viewModel.updateSelectionStart(firstStart)
+        viewModel.updateSelectionEnd(firstEnd)
+
+        segments.value = segments.value.drop(2)
+        advanceUntilIdle()
+        liveWaveform.publish("live", listOf(0.5f))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.selectionFollowsLive)
+        val recorded = state.timeline.recordedBetween(state.selectionStartTime, state.selectionEndTime)
+        assertTrue("recorded $recorded ms", recorded in 5 * minute - 1_000..5 * minute + 1_000)
+    }
+
+    @Test
     fun `dragging either handle on a buffer under a minute long leaves the selection alone`() = runTest {
         val start = System.currentTimeMillis() - 30_000
         segments.value = listOf(segment("live", start, 0L, isComplete = false))
@@ -189,7 +230,7 @@ class MainViewModelSelectionBoundsTest {
             mockk(relaxed = true),
             analytics,
             NoOpCrashReporter,
-            LiveWaveform(),
+            liveWaveform,
             ExpiringAudioRequest()
         )
     }

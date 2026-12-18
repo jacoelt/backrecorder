@@ -788,8 +788,28 @@ class MainViewModel @Inject constructor(
     }
 
     private fun releasePendingSaveClaim() {
-        pendingSaveClaim?.let(saveCoordinator::release)
+        val claim = pendingSaveClaim ?: return
+        saveCoordinator.release(claim)
         pendingSaveClaim = null
+        refitSelectionToBuffer()
+    }
+
+    /**
+     * The collector skips the fit while a claim is pending, and a stopped buffer may not emit
+     * again for hours, so a prune that landed meanwhile is fitted here once the claim is gone.
+     */
+    private fun refitSelectionToBuffer() {
+        val state = _uiState.value
+        if (state.segments.isEmpty()) return
+        val (start, end) = fitSelectionToBuffer(
+            state.selectionStartTime,
+            state.selectionEndTime,
+            state.bufferStartTime,
+            state.bufferEndTime,
+            state.timeline,
+            state.isRecording || edgeWasLive
+        )
+        _uiState.value = state.copy(selectionStartTime = start, selectionEndTime = end)
     }
 
     /**
@@ -815,6 +835,7 @@ class MainViewModel @Inject constructor(
             saveCoordinator.release(claim)
             saveCoordinator.discardPickerResult(outputUri)
         }
+        refitSelectionToBuffer()
     }
 
     /**
