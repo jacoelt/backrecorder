@@ -53,6 +53,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import com.backrecorderapp.util.TimeUtils
 import com.backrecorderapp.util.findActivity
 import com.backrecorderapp.util.messageRes
 import com.backrecorderapp.util.runOnceWhileStarted
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val SCREEN_CONTENT_PADDING = 16.dp
@@ -502,8 +504,15 @@ private fun KeepAliveTipCard(onOpen: () -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 private fun ExpiringAudioCard(expiring: ExpiringAudio, onSelect: () -> Unit) {
-    val remainingMs = expiring.firstDeletionAt - System.currentTimeMillis()
-    val hours = if (remainingMs < 60 * 60_000L) 0 else TimeUtils.hoursUntil(expiring.firstDeletionAt, System.currentTimeMillis())
+    // Its own clock: the expiring range can stay the same for hours while the time left shrinks.
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    val remainingMs = expiring.firstDeletionAt - now
+    val hours = if (remainingMs < 60 * 60_000L) 0 else TimeUtils.hoursUntil(expiring.firstDeletionAt, now)
     val start = TimeUtils.formatDayAndTime(expiring.start)
     val end = TimeUtils.formatTime(expiring.end)
     Card(

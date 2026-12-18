@@ -340,7 +340,9 @@ class MainViewModel @Inject constructor(
                 edgeWasLive = edgeIsLive
 
                 val selectionEnd = when {
-                    previous.selectionEndTime == 0L -> bufferEnd
+                    // Both ends wait for the first segment: an end set on an empty buffer would sit
+                    // before the start the first segment gives, an inverted selection.
+                    previous.selectionEndTime == 0L -> if (segments.isEmpty()) 0L else bufferEnd
                     // Snapped, not maxOf: the finalized end is stamped on another thread and
                     // can land a few ms before the last clock-based edge.
                     selectionFollowsLiveEdge && !edgeIsLive -> bufferEnd
@@ -520,6 +522,8 @@ class MainViewModel @Inject constructor(
         // preserving any audio the user dragged near.
         val snapped = (time / MINUTE_MS) * MINUTE_MS
         val latest = state.selectionEndTime - MINUTE_MS
+        // A selection under a minute ("Select it" on a short session) has no room to move.
+        if (latest < state.bufferStartTime) return
         val bounded = snapped.coerceIn(state.bufferStartTime, latest)
         // Out of a gap forward, unless that would leave less than a minute before the end.
         val clamped = state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.AFTER)
@@ -538,6 +542,7 @@ class MainViewModel @Inject constructor(
         // minute even when bufferEndTime is not on a minute boundary (issue #7).
         val snapped = ((time + MINUTE_MS - 1) / MINUTE_MS) * MINUTE_MS
         val earliest = state.selectionStartTime + MINUTE_MS
+        if (earliest > state.bufferEndTime) return
         val bounded = snapped.coerceIn(earliest, state.bufferEndTime)
         val clamped = state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.BEFORE)
             .takeIf { it >= earliest }
@@ -593,7 +598,7 @@ class MainViewModel @Inject constructor(
         // At least a minute once the buffer is: the drag handlers clamp the end to start + 1 min
         // and throw on a narrower window, which a Select all tapped in the buffer's first minute
         // would otherwise keep for the session. A buffer still younger than a minute clamps the
-        // window to bufferStart, and a drag there still throws, as it did before #197.
+        // window to bufferStart, and a drag there does nothing.
         val length = (
             requestedSelectionLength.takeIf { it > 0 }
                 ?: (previous.selectionEndTime - previous.selectionStartTime)

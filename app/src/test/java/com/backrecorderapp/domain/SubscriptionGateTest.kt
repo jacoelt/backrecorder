@@ -64,7 +64,9 @@ class SubscriptionGateTest {
     private fun gateOverRows(vararg rows: SegmentEntity): SubscriptionGate {
         val dao = mockk<SegmentDao>()
         coEvery { dao.getSegmentsInRange(any(), any()) } answers {
-            rows.filter { it.endTime >= firstArg<Long>() && it.startTime <= secondArg<Long>() }
+            rows.filter {
+                (it.endTime >= firstArg<Long>() || !it.isComplete) && it.startTime <= secondArg<Long>()
+            }
         }
         return gateOver(SegmentManager(mockk(relaxed = true), dao, mockk()))
     }
@@ -81,6 +83,22 @@ class SubscriptionGateTest {
         val result = gate.checkSaveAccess(stoppedAt - 15 * 60_000L, stoppedAt)
 
         assertTrue(result is GateResult.Allowed)
+    }
+
+    @Test
+    fun `a live recording's open segment counts up to now`() = runTest {
+        coEvery { billingRepository.getSubscriptionStatus() } returns SubscriptionStatus.FREE
+        val now = System.currentTimeMillis()
+        val openStart = now - 10 * 60_000L
+        val gate = gateOverRows(
+            segment("before", now - 2 * 60 * 60_000L, now - 60 * 60_000L),
+            segment("open", openStart, openStart).copy(endTime = 0L, durationMs = 0L, isComplete = false)
+        )
+
+        // Ten live minutes plus five before the pause.
+        assertTrue(gate.checkSaveAccess(now - 60 * 60_000L - 5 * 60_000L, now) is GateResult.Allowed)
+        // Ten live minutes plus ten before it.
+        assertTrue(gate.checkSaveAccess(now - 60 * 60_000L - 10 * 60_000L, now) is GateResult.Blocked)
     }
 
     @Test

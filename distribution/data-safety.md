@@ -43,7 +43,7 @@ Premium only (`SubscriptionGate`), and only after the user connects Drive. The a
 
 | Data | Where |
 | ---- | ---- |
-| Audio recordings and waveforms | `cacheDir` (`SegmentManager`), pruned after 24 hours. A saved recording goes to the location the user picks in the system file picker. |
+| Audio recordings and waveforms | `cacheDir` (`SegmentManager`), pruned to the newest 24 hours of recorded audio, and nothing older than 72 hours (#239). A saved recording goes to the location the user picks in the system file picker. |
 | Segment index | Room database (`di/AppModule`) |
 | Settings, consent choices, the pinned Drive account id and email | DataStore `app_preferences` (`AppPreferences`, `ConsentRepository`). The account id and email are read from Drive's `about.get` to detect an account switch, and are never sent to the developer or Firebase (Android Auto Backup may include them in the user's own Google account backup, below). |
 | A redeemed complimentary code's digest | DataStore (`ComplimentaryAccessStore`) |

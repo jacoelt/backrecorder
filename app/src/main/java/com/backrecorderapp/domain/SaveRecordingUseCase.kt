@@ -80,7 +80,7 @@ class SaveRecordingUseCase @Inject constructor(
         }
 
         // Get overlapping segments
-        var segments = segmentManager.getSegmentsInRange(startTime, endTime)
+        var segments = overlapping(segmentManager.getSegmentsInRange(startTime, endTime), startTime, endTime)
         if (segments.isEmpty()) {
             return SaveResult.Error("No recorded data found for the selected time range")
         }
@@ -110,8 +110,11 @@ class SaveRecordingUseCase @Inject constructor(
                 return SaveResult.Error("Failed to finalize in-progress recording: ${e.message}", e)
             }
             effectiveEndTime = minOf(endTime, flushMoment)
-            segments = segmentManager.getSegmentsInRange(startTime, effectiveEndTime)
-                .filter { it.isComplete }
+            segments = overlapping(
+                segmentManager.getSegmentsInRange(startTime, effectiveEndTime),
+                startTime,
+                effectiveEndTime
+            ).filter { it.isComplete }
             if (segments.isEmpty()) {
                 return SaveResult.Error("No recorded data found for the selected time range")
             }
@@ -128,6 +131,14 @@ class SaveRecordingUseCase @Inject constructor(
             SaveResult.Error(e.message ?: "Unknown error while saving", e)
         }
     }
+
+    /**
+     * The query's bounds are inclusive, so a selection starting exactly on a session's end (where a
+     * handle lands when it is pushed out of a pause, #239) also matches that session's last segment.
+     * Trimmed to that instant it holds no samples, and the muxer refuses an empty track.
+     */
+    private fun overlapping(segments: List<SegmentEntity>, startTime: Long, endTime: Long) =
+        segments.filter { !it.isComplete || (it.endTime > startTime && it.startTime < endTime) }
 
     private fun effectiveDurationMs(segment: SegmentEntity): Long {
         return if (segment.isComplete) {

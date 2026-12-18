@@ -37,7 +37,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == ACTION_SELECT_EXPIRING_AUDIO) expiringAudioRequest.request()
+        // Recents relaunches a dead task with the intent that started it, long after the tap.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent?.action == ACTION_SELECT_EXPIRING_AUDIO && !fromHistory) expiringAudioRequest.request()
     }
 
     // A subscription changed in the Play Store is invisible to a process that already resolved

@@ -142,6 +142,24 @@ class RetentionSchedulerTest {
     }
 
     @Test
+    fun `no warning before the first recording or once it has been posted`() {
+        val complete = listOf(segment("new", now - 61 * hour))
+
+        assertNull(RetentionPlan.warnAt(complete, null, false))
+        assertNull(RetentionPlan.warnAt(complete, RecordingStopReason.UNEXPECTED, true))
+    }
+
+    @Test
+    fun `a buffer expiring minute by minute runs at most hourly`() = runTest {
+        stopReason.value = RecordingStopReason.USER
+        segments = listOf(segment("expiring", now - 72 * hour + minute))
+
+        scheduler.reschedule(now) { false }
+
+        assertEquals(now + hour, work.scheduledAt)
+    }
+
+    @Test
     fun `the banner shows audio expiring within 12 hours and not before`() {
         val soon = segment("soon", now - 61 * hour)
         val later = segment("later", now - 59 * hour)

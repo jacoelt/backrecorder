@@ -3,7 +3,9 @@ package com.backrecorderapp.retention
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.service.RecordingService
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -13,6 +15,12 @@ interface RetentionWork {
     fun scheduleAt(time: Long)
     fun cancel()
 }
+
+/**
+ * Once a full stopped buffer reaches 72h a segment expires every minute; running per segment would
+ * wake the phone 1440 times a day. Deletion runs up to this much late instead, never early.
+ */
+private const val MIN_RUN_INTERVAL_MS = 60 * 60 * 1000L
 
 /**
  * Keeps the 72h rule true while nothing is recording (#239). Rotation prunes during a recording,
@@ -46,7 +54,7 @@ class RetentionScheduler @Inject constructor(
             appPreferences.recordingStopReason.first(),
             appPreferences.expiryWarningPosted.first()
         )
-        if (next == null) work.cancel() else work.scheduleAt(next)
+        if (next == null) work.cancel() else work.scheduleAt(maxOf(next, now + MIN_RUN_INTERVAL_MS))
     }
 
     /**
@@ -61,6 +69,13 @@ class RetentionScheduler @Inject constructor(
             onRecordingStarted(now)
             return
         }
+        // Not cancellable: whenever this run cold-starts the process, the app's own reschedule
+        // replaces this unique work, and a cancel landing between a file's delete and its row's, or
+        // between the warning and its posted flag, leaves a row with no audio or a second warning.
+        withContext(NonCancellable) { prune(now, isRecording) }
+    }
+
+    private suspend fun prune(now: Long, isRecording: () -> Boolean) {
         segmentManager.cleanUpSegments(liveSegmentId = null) { !isRecording() }
 
         val complete = segmentManager.getCompleteSegments()
