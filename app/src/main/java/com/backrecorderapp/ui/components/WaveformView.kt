@@ -126,6 +126,8 @@ fun WaveformView(
         // Once the grab zone reaches the screen edge, gesture navigation's back gesture claims
         // presses there first. Android honours at most 200 dp of exclusion per edge, so each
         // handle excludes only GESTURE_EXCLUSION_HEIGHT next to its own tab, never the full height.
+        // Accepted residual: the viewport is the whole window (#71), so when scrolled the strip can
+        // sit under the top bar and block back swipes beside the tab there.
         Box(
             Modifier
                 .grabZonePlacement({ currentStartFraction }, touchOverhang, SelectionHandle.START)

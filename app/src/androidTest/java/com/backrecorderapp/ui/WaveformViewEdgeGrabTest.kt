@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 
 /**
  * #240: a handle at an edge draws its tab past the Canvas, in the screen's side margin. These
- * presses land in that margin, outside the Canvas bounds, which is where they used to be lost.
+ * presses land in that margin, outside the Canvas bounds, and must still move the handle.
  * It hosts [WaveformView] alone, with no Hilt or MainActivity, on purpose: it pins a stateless
  * composable's touch geometry, which needs the layout around it to be known exactly.
  */
@@ -60,6 +60,7 @@ class WaveformViewEdgeGrabTest {
         var expected = 0f
 
         composeRule.onRoot().performTouchInput {
+            // Top half (the start handle's), inside its 100 dp exclusion strip.
             val y = 70.dp.toPx()
             val fromX = width - 8.dp.toPx()
             val toX = fromX - width / 2f
@@ -82,6 +83,7 @@ class WaveformViewEdgeGrabTest {
         var expected = 0f
 
         composeRule.onRoot().performTouchInput {
+            // Centre of the bottom handle zone: label 20 + zone 32 + waveform 150 + 16.
             val y = 218.dp.toPx()
             val fromX = 8.dp.toPx()
             val toX = fromX + width / 2f
