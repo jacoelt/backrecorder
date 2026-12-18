@@ -789,6 +789,7 @@ class MainViewModel @Inject constructor(
         refitSelectionToBuffer()
     }
 
+    /** The default selection's start before [bufferEnd]; also resets [requestedSelectionLength] to its length. */
     private fun defaultSelectionStart(timeline: RecordedTimeline, bufferEnd: Long): Long {
         requestedSelectionLength = DEFAULT_SELECTION_MS
         return timeline.timeBefore(bufferEnd, DEFAULT_SELECTION_MS)
@@ -835,6 +836,7 @@ class MainViewModel @Inject constructor(
             saveCoordinator.release(claim)
             saveCoordinator.discardPickerResult(outputUri)
         }
+        // Only after saveRange has read the selection: the collector skipped the fit while the claim was held.
         refitSelectionToBuffer()
     }
 
