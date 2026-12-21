@@ -99,7 +99,7 @@ class PrivacyPolicyLinkTest {
     }
 
     @Test
-    fun aDeviceWithNoBrowserGetsTheUrlInsteadOfACrash() {
+    fun aDeviceWithNoBrowserDoesNotCrash() {
         val noBrowser = object : ContextWrapper(composeRule.activity) {
             override fun startActivity(intent: Intent) = throw ActivityNotFoundException()
         }
