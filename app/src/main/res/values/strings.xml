@@ -94,6 +94,8 @@
     <string name="settings_legal">Legal</string>
     <string name="settings_view_disclaimer">View legal disclaimer</string>
     <string name="settings_privacy">Privacy</string>
+    <string name="settings_privacy_policy">Privacy policy</string>
+    <string name="settings_privacy_policy_no_browser">No browser found. The privacy policy is at %1$s</string>
 
     <!-- Privacy consent -->
     <string name="privacy_title">Privacy choices</string>
