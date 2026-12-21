@@ -584,6 +584,19 @@ private fun PrivacySection(viewModel: PrivacyViewModel) {
             color = MaterialTheme.colorScheme.error
         )
     }
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { openPrivacyPolicy(context) }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.settings_privacy_policy),
+            style = MaterialTheme.typography.bodyLarge
+        )
+    }
 }
 
 @Composable
