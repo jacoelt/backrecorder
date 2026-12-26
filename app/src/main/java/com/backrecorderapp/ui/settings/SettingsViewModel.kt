@@ -42,7 +42,10 @@ enum class DriveError {
      * Google resolved an account other than the one the uploads belong to. Not retryable, and
      * deliberately loud: continuing would put the user's recordings in a stranger's Drive.
      */
-    ACCOUNT_MISMATCH
+    ACCOUNT_MISMATCH,
+
+    /** Storing a setting failed. The action still ran, but the old stored value stays in force. */
+    SETTING_NOT_SAVED
 }
 
 data class SettingsUiState(
@@ -279,7 +282,22 @@ class SettingsViewModel @Inject constructor(
     }
 
     private suspend fun persistChosenUploadMode(mode: CloudUploadMode) {
-        appPreferences.setCloudUploadMode(mode)
+        persist("upload mode") { appPreferences.setCloudUploadMode(mode) }
+    }
+
+    /**
+     * Every preference write in this view model goes through here (#97): a bare one crashes the
+     * app on a full disk, and a silent one hides that the old value is still in force - for an
+     * upload mode at once, since the sync loop and the saved-recording upload read the stored
+     * one. Callers carry on after a failure, since the action itself was still asked for.
+     */
+    private suspend fun persist(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: IOException) {
+            Log.w(TAG, "Could not save setting: $what", e)
+            _driveError.value = DriveError.SETTING_NOT_SAVED
+        }
     }
 
     fun connectDrive() {
@@ -388,7 +406,7 @@ class SettingsViewModel @Inject constructor(
      * reset here - only the two pieces of state the grant cannot carry on its own.
      */
     private suspend fun onDriveConnected() {
-        appPreferences.setDriveDisconnected(false)
+        persist("Drive reconnect") { appPreferences.setDriveDisconnected(false) }
         cloudSyncManager.onAuthorizationRestored()
     }
 
@@ -403,7 +421,9 @@ class SettingsViewModel @Inject constructor(
      */
     private suspend fun startSyncEnablingUploads() {
         if (appPreferences.cloudUploadMode.first() == CloudUploadMode.OFF) {
-            appPreferences.setCloudUploadMode(CloudUploadMode.WIFI_ONLY)
+            persist("upload mode on connect") {
+                appPreferences.setCloudUploadMode(CloudUploadMode.WIFI_ONLY)
+            }
         }
         cloudSyncManager.startSync()
     }
@@ -450,15 +470,14 @@ class SettingsViewModel @Inject constructor(
     fun disconnectDrive() {
         viewModelScope.launch {
             cloudSyncManager.stopSync()
-            // Recorded before signing out: the OAuth grant survives sign-out, so if this write
+            // Recorded before signing out: the OAuth grant can survive sign-out, so if this write
             // never lands the next launch would silently restore the account the user removed.
-            try {
-                appPreferences.setDriveDisconnected(true)
-            } catch (e: IOException) {
-                Log.e(TAG, "Could not record the Drive disconnect", e)
+            persist("Drive disconnect") { appPreferences.setDriveDisconnected(true) }
+            // Forgetting the pinned account is a write of its own, made after the session is dropped.
+            persist("Drive sign-out") { driveAuthManager.signOut() }
+            persist("upload mode on disconnect") {
+                appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
             }
-            driveAuthManager.signOut()
-            appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
         }
     }
 
