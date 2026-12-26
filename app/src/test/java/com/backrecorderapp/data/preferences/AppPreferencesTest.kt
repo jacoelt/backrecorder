@@ -93,6 +93,16 @@ class AppPreferencesTest {
     }
 
     @Test
+    fun `a failure that is not a read failure is not hidden behind a fallback`() = runTest {
+        val broken = preferencesOver(flow { throw IllegalStateException("bug") })
+
+        listOf(broken.keepAliveTipVisible, broken.wasRecordingBeforeShutdown).forEach {
+            val thrown = runCatching { it.first() }.exceptionOrNull()
+            assertTrue("was $thrown", thrown is IllegalStateException)
+        }
+    }
+
+    @Test
     fun `the stored value is read once the file recovers`() = runTest {
         var failuresLeft = 6
         val recovering = flow {

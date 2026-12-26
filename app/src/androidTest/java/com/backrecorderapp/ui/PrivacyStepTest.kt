@@ -96,6 +96,20 @@ class PrivacyStepTest {
         }
     }
 
+    /** A late read of the preferences file must not move a user already on a screen (#213). */
+    @Test
+    fun anAnswerReadLateDoesNotReplaceTheScreenOnShow() {
+        FirstLaunchScreens.awaitPrivacyStep(composeRule)
+
+        runBlocking {
+            appPreferences.setPrivacyChoicesMade(true)
+            assertTrue(appPreferences.privacyChoicesMade.first())
+        }
+        composeRule.waitForIdle()
+
+        FirstLaunchScreens.awaitPrivacyStep(composeRule)
+    }
+
     private fun diagnosticsSwitch() = switchTitled(R.string.privacy_diagnostics)
 
     private fun switchTitled(title: Int) =

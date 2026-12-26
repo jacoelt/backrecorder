@@ -75,9 +75,12 @@ fun NavGraph() {
         composable(Routes.DISCLAIMER) {
             DisclaimerScreen(
                 onAccepted = {
-                    val next = if (choicesMade) Routes.MAIN else Routes.PRIVACY_CONSENT
-                    navController.navigate(next) {
-                        popUpTo(Routes.DISCLAIMER) { inclusive = true }
+                    // A second tap before the next screen is drawn would stack that screen twice.
+                    if (navController.currentDestination?.route == Routes.DISCLAIMER) {
+                        val next = if (choicesMade) Routes.MAIN else Routes.PRIVACY_CONSENT
+                        navController.navigate(next) {
+                            popUpTo(Routes.DISCLAIMER) { inclusive = true }
+                        }
                     }
                 },
                 onDeclined = {
