@@ -13,6 +13,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -70,10 +71,6 @@ class DriveCloudStorageFindSavedRecordingTest {
         every { httpResponse.parseAs(FileList::class.java) } answers { responses.removeFirst() }
 
         storage = DriveCloudStorage(authManager)
-
-        // The two folder lookups ensureFolderStructure() makes before any of this runs.
-        responses += fileList(listOf(entry("root-id")))
-        responses += fileList(listOf(entry("staging-id")))
     }
 
     @After
@@ -93,6 +90,8 @@ class DriveCloudStorageFindSavedRecordingTest {
      */
     @Test
     fun `stamps the upload run's id onto the file it creates`() = runTest {
+        responses += fileList(listOf(entry("root-id")))
+        responses += fileList(listOf(entry("staging-id")))
         val createRequest = mockk<Drive.Files.Create>()
         val metadata = slot<com.google.api.services.drive.model.File>()
         every { files.create(capture(metadata), any()) } returns createRequest
@@ -120,15 +119,15 @@ class DriveCloudStorageFindSavedRecordingTest {
      * recordings of equal duration can share a byte length.
      */
     @Test
-    fun `asks for this run's id, inside the saved-recording folder, untrashed`() = runTest {
+    fun `asks for this run's id, untrashed, without looking up a folder first`() = runTest {
         responses += fileList(emptyList())
 
         storage.findSavedRecording(RUN_ID)
 
-        val query = queries.last()
+        val query = queries.single()
         assertTrue(query, query.contains("appProperties has { key='uploadRunId'"))
         assertTrue(query, query.contains("value='$RUN_ID' }"))
-        assertTrue(query, query.contains("'root-id' in parents"))
+        assertFalse(query, query.contains("in parents"))
         assertTrue(query, query.contains("trashed = false"))
     }
 

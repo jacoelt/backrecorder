@@ -987,6 +987,25 @@ class SavedRecordingUploaderTest {
         collector.cancel()
     }
 
+    @Test
+    fun `starts no second transfer when Drive goes silent after the first`() = runTest {
+        blackholeDrive()
+        coEvery { driveCloudStorage.checkReachable() } returns Unit
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } throws
+            RuntimeException("connection reset")
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val reported = mutableListOf<String>()
+        val collector = launch { uploader.uploadFailures.collect { reported += it } }
+
+        uploader.enqueue(sourceFile(), "My Recording.m4a")
+        advanceTimeBy(2 * 60_000L)
+
+        coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        assertEquals(1, reported.size)
+        verify(exactly = 1) { uploadFailureNotifier.notifyUploadFailed(any()) }
+        collector.cancel()
+    }
+
     /** A blocking socket call ignores cancellation, so the wait has to be left, not cancelled. */
     private fun blackholeDrive() {
         val stall: suspend () -> Nothing = {

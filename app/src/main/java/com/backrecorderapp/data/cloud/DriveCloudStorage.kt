@@ -57,7 +57,8 @@ class DriveCloudStorage @Inject constructor(
 
         /**
          * Applies **per resolved address**, and googleapis.com resolves to about sixteen, so the
-         * client's 20s default is minutes on a network that drops packets (#199).
+         * client's 20s default is minutes on a network that drops packets (#199). This only
+         * shortens the life of an abandoned probe; [SavedRecordingUploader] bounds the wait.
          */
         private const val PROBE_CONNECT_TIMEOUT_MS = 10_000
     }
@@ -125,7 +126,7 @@ class DriveCloudStorage @Inject constructor(
     }
 
     /**
-     * The id of the copy the upload run [uploadRunId] already put in `BackRecorder/`, or null.
+     * The id of the copy the upload run [uploadRunId] already put on Drive, or null.
      *
      * The run stamps its own id on the file as it creates it, so this asks Drive a question with
      * exactly one right answer. Identifying the copy by what it *looks* like instead - its name
@@ -140,20 +141,21 @@ class DriveCloudStorage @Inject constructor(
      * `appProperties` is private to this app and searchable under the narrow `drive.file` scope
      * already in use.
      *
+     * It resolves no folder: the run id is the whole identity, and an abandoned probe must not
+     * be left holding [folderMutex] (#199).
+     *
      * Reconciliation is deliberately out of scope: when a `files.list` lags a fresh commit badly
      * enough that a retry uploads anyway, two files end up carrying the same run id and this
      * returns one of them. Tidying that up means deleting from the user's Drive on the strength
      * of a listing that has already proved unreliable, which is a worse trade than the duplicate.
      */
     suspend fun findSavedRecording(uploadRunId: String): String? = withContext(Dispatchers.IO) {
-        val folders = ensureFolderStructure() ?: return@withContext null
         val drive = drive ?: return@withContext null
 
         val result = drive.files().list()
             .setQ(
                 "appProperties has { key='$UPLOAD_RUN_KEY' and " +
-                    "value='${escapeQueryLiteral(uploadRunId)}' } and " +
-                    "'${folders.rootId}' in parents and trashed = false"
+                    "value='${escapeQueryLiteral(uploadRunId)}' } and trashed = false"
             )
             .setFields("files(id)")
             .executeAsProbe()

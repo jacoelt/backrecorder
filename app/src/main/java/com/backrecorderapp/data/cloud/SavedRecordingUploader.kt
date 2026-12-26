@@ -294,8 +294,8 @@ class SavedRecordingUploader @Inject constructor(
         // A lost transport waits for its return rather than skipping the probe (#141): a Wi-Fi
         // drop right after Drive commits is exactly the case the probe is for. The wait sits
         // outside the lock and the probe only runs once the transport is back, because with
-        // none a doomed request holds the lock - and every save queued behind it - for the whole
-        // connect timeout before the user hears anything.
+        // none a doomed request holds the lock - and every save queued behind it - for up to
+        // [DRIVE_ANSWER_TIMEOUT_MS] before the user hears anything.
         //
         // A run that never started a transfer has nothing to find, so it reports at once.
         if (run.transferStarted && awaitTransport() && landedAfterAll(run)) return
