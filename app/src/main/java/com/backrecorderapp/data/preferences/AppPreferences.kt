@@ -64,9 +64,9 @@ class AppPreferences @Inject constructor(
      * A preference that reads as [fallback] while the file is unreadable, instead of throwing into
      * a view model's or the application scope's launch, which has no handler (#213).
      *
-     * Only for a value whose fallback is harmless. The others stay bare on purpose: no Drive
-     * account would unpin uploads from theirs, no recovery folder would scatter a move across
-     * several, and [ConsentRepository] degrades consent itself.
+     * Only for a value whose fallback is harmless. A flow whose fallback would do damage stays
+     * bare and its caller handles the failure: a null Drive account, for one, would unpin uploads
+     * from the account they belong to.
      *
      * The fallback is skipped once a value has been read: a disclaimer turning "not accepted"
      * mid-session would throw the user out of the screen they are on.

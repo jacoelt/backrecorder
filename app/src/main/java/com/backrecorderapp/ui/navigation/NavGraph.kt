@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -59,10 +60,15 @@ fun NavGraph() {
 
     // Users who accepted the disclaimer before #129 have never been asked, so they get the
     // privacy step once on their next launch.
-    val startDestination = when {
-        !accepted -> Routes.DISCLAIMER
-        !choicesMade -> Routes.PRIVACY_CONSENT
-        else -> Routes.MAIN
+    //
+    // Latched: a preferences file that becomes readable again late (#213) would otherwise change
+    // the start destination, and NavHost would drop the back stack under a user already past it.
+    val startDestination = rememberSaveable {
+        when {
+            !accepted -> Routes.DISCLAIMER
+            !choicesMade -> Routes.PRIVACY_CONSENT
+            else -> Routes.MAIN
+        }
     }
 
     NavHost(navController = navController, startDestination = startDestination) {
@@ -83,8 +89,7 @@ fun NavGraph() {
         composable(Routes.PRIVACY_CONSENT) {
             PrivacyConsentScreen(
                 onDone = {
-                    // The same write flips the start destination to MAIN, and a graph rebuilt in that
-                    // frame has already left this step: navigating again would stack a second MAIN.
+                    // A repeat call once this step has been left would stack a second MAIN.
                     if (navController.currentDestination?.route == Routes.PRIVACY_CONSENT) {
                         navController.navigate(Routes.MAIN) {
                             popUpTo(Routes.PRIVACY_CONSENT) { inclusive = true }
