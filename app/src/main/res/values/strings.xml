@@ -76,7 +76,7 @@
     <string name="settings_drive_storage_full">Google Drive is out of space. Uploads are paused until you free some.</string>
     <string name="settings_drive_sign_in_failed">Could not connect to Google Drive. Please try again.</string>
     <string name="settings_drive_account_mismatch">Google signed in with a different account than the one your recordings are backed up to. To avoid uploading them to the wrong Drive, nothing has been uploaded. Disconnect and reconnect, choosing the original account.</string>
-    <string name="settings_not_saved">Couldn\'t save this change. Please try again.</string>
+    <string name="settings_not_saved">Couldn\'t save this change. It may not take effect, or may be undone when the app restarts. If that happens, please try again.</string>
     <string name="settings_subscription">Subscription</string>
     <string name="settings_plan_free">Free plan</string>
     <string name="settings_plan_premium">Premium</string>
