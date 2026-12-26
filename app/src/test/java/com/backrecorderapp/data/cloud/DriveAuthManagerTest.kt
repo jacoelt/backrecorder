@@ -23,6 +23,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -186,6 +187,16 @@ class DriveAuthManagerTest {
         // offers Connect.
         assertFalse(auth.isAuthorized.value)
         assertNull(auth.drive)
+    }
+
+    /** Not "nothing pinned" (#213): asking without the pin could adopt a different account. */
+    @Test
+    fun `an unreadable pinned account fails without asking for the grant`() = runTest {
+        val auth = newManager()
+        every { preferences.driveAccountId } returns flow { throw IOException("corrupt") }
+
+        assertEquals(DriveAuthManager.AuthorizationOutcome.Failed, auth.authorize())
+        coVerify(exactly = 0) { client.authorize(any()) }
     }
 
     @Test

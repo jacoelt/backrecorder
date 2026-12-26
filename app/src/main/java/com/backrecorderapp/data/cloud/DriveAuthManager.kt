@@ -194,8 +194,8 @@ class DriveAuthManager @Inject constructor(
     suspend fun authorize(): AuthorizationOutcome = sessionMutex.withLock {
         // Asked while the old grant is still being withdrawn, Play Services would hand it back.
         revocation?.join()
-        loadPin()
         val result = try {
+            loadPin()
             withTimeout(PLAY_SERVICES_TIMEOUT_MS) {
                 authorizationClient.authorize(authorizationRequest())
             }
