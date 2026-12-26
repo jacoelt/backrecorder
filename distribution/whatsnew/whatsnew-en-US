@@ -1,8 +1,9 @@
 - Selections stay put after an interruption; saves don't stall.
-- Selection handles work at waveform edges.
+- Handles work at waveform edges.
+- Opens even if its settings file is damaged.
 - A live "15 min" selection keeps its length and stays free.
 - After a stop, the last 24h is kept up to 3 days, with a warning before deletion; gaps show.
 - After a restart, resume recording in one tap.
 - Marketing measurement removed.
-- Settings links to the privacy policy and warns if a change isn't saved.
-- Drive: disconnect to switch account; failed backups are reported within minutes.
+- Settings: privacy policy link; warns if a change isn't saved.
+- Drive: disconnect to switch account; failed backups reported in minutes.
