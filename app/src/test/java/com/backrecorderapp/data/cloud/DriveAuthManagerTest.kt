@@ -17,6 +17,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -432,12 +433,53 @@ class DriveAuthManagerTest {
     @Test
     fun `signing out revokes a grant whose account was never resolved`() = runTest {
         answersWith(grant())
+        val request = slot<RevokeAccessRequest>()
+        coEvery { client.revokeAccess(capture(request)) } returns Unit
         val auth = newManager()
         auth.authorize()
 
         auth.signOut()
         advanceUntilIdle()
 
+        coVerify(exactly = 1) { client.revokeAccess(any()) }
+        assertNull(request.captured.account)
+    }
+
+    @Test
+    fun `signing out revokes a pinned grant whose session was already lost`() = runTest {
+        answersWith(consentNeeded())
+        val request = slot<RevokeAccessRequest>()
+        coEvery { client.revokeAccess(capture(request)) } returns Unit
+        val auth = newManager(pinnedAccountId = "acct-1", pinnedEmail = "a@x.com")
+        auth.authorize()
+
+        auth.signOut()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { client.revokeAccess(any()) }
+        assertNotNull(request.captured.account)
+    }
+
+    @Test
+    fun `a sign-out whose caller goes away still completes`() = runTest {
+        // Opening Settings restores the session, which can hold the lock for tens of seconds;
+        // Disconnect then Back cancels the caller while it is still queued behind that.
+        answersWith(grant())
+        val auth = newManager()
+        auth.authorize()
+        val slowAnswer = CompletableDeferred<AuthorizationResult>()
+        coEvery { client.authorize(any()) } coAnswers { slowAnswer.await() }
+        launch { auth.authorize() }
+        runCurrent()
+
+        val disconnect = launch { auth.signOut() }
+        runCurrent()
+        disconnect.cancel()
+        slowAnswer.complete(grant())
+        advanceUntilIdle()
+
+        assertFalse(auth.isAuthorized.value)
+        coVerify { preferences.setDriveAccount(null, null) }
         coVerify(exactly = 1) { client.revokeAccess(any()) }
     }
 

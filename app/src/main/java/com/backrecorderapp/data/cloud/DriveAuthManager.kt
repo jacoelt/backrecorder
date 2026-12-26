@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -258,19 +260,22 @@ class DriveAuthManager @Inject constructor(
      * Only for a disconnect the user asked for. A lapsed subscription keeps its grant (#85).
      *
      * Returns without waiting for Google: the revocation is a network call, and a caller scoped
-     * to a screen must neither stall on it nor cancel it by leaving.
+     * to a screen must neither stall on it nor cancel it by leaving. The rest is not cancellable
+     * either, the wait for the lock included: a slow restore can hold it for tens of seconds.
      */
-    suspend fun signOut() = sessionMutex.withLock {
-        val email = pinnedEmail?.takeIf { it.isNotEmpty() }
-        val hasGrantToRevoke = driveService != null || email != null
-        clearLocked()
-        if (hasGrantToRevoke) {
-            revocation = applicationScope.launch { revokeGrant(email) }
+    suspend fun signOut() = withContext(NonCancellable) {
+        sessionMutex.withLock {
+            val email = pinnedEmail?.takeIf { it.isNotEmpty() }
+            val hasGrantToRevoke = driveService != null || email != null
+            clearLocked()
+            if (hasGrantToRevoke) {
+                revocation = applicationScope.launch { revokeGrant(email) }
+            }
+            appPreferences.setDriveAccount(null, null)
+            pinnedAccountId = null
+            pinnedEmail = null
+            pinLoaded = true
         }
-        appPreferences.setDriveAccount(null, null)
-        pinnedAccountId = null
-        pinnedEmail = null
-        pinLoaded = true
     }
 
     /** Best effort: offline, the grant survives and the next connect reuses it silently. */
