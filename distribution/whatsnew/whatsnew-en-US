@@ -1,8 +1,8 @@
-- Selections stay put after an interrupted recording; saves don't stall.
-- Selection handles work at the waveform's edges.
-- A live-edge "15 min" selection keeps its length and stays free.
-- Audio is kept after a stop: the last 24h stays up to 3 days, gaps show, you're warned before deletion.
+- Selections stay put after an interruption; saves don't stall.
+- Selection handles work at waveform edges.
+- A live "15 min" selection keeps its length and stays free.
+- After a stop, the last 24h is kept up to 3 days, with a warning before deletion; gaps show.
 - After a restart, resume recording in one tap.
 - Marketing measurement removed.
 - Settings links to the privacy policy and warns if a change isn't saved.
-- Drive: disconnect to pick another account.
+- Drive: disconnect to switch account; failed backups are reported within minutes.

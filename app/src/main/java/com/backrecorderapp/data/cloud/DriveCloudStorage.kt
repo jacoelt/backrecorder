@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.api.client.http.FileContent
 import com.google.api.client.http.HttpResponseException
 import com.google.api.services.drive.Drive
+import com.google.api.services.drive.DriveRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -53,6 +54,15 @@ class DriveCloudStorage @Inject constructor(
         /** Recovery moves are two write requests per file; pace them so Drive does not throttle. */
         private const val RECOVERY_BATCH_SIZE = 50
         private const val RECOVERY_BATCH_PAUSE_MS = 1_000L
+
+        /**
+         * Applies **per resolved address**, and googleapis.com resolves to about sixteen, so the
+         * client's 20s default is minutes on a network that drops packets (#199).
+         * [SavedRecordingUploader] bounds the wait; this has to be short enough for that wait to
+         * get past several dead addresses (broken IPv6) to a working one, and it also shortens
+         * an abandoned probe's life.
+         */
+        private const val PROBE_CONNECT_TIMEOUT_MS = 3_000
     }
 
     private val drive: Drive? get() = driveAuthManager.drive
@@ -118,7 +128,7 @@ class DriveCloudStorage @Inject constructor(
     }
 
     /**
-     * The id of the copy the upload run [uploadRunId] already put in `BackRecorder/`, or null.
+     * The id of the copy the upload run [uploadRunId] already put on Drive, or null.
      *
      * The run stamps its own id on the file as it creates it, so this asks Drive a question with
      * exactly one right answer. Identifying the copy by what it *looks* like instead - its name
@@ -133,26 +143,45 @@ class DriveCloudStorage @Inject constructor(
      * `appProperties` is private to this app and searchable under the narrow `drive.file` scope
      * already in use.
      *
+     * It resolves no folder: the run id is the whole identity, and an abandoned probe must not
+     * be left holding [folderMutex] (#199).
+     *
      * Reconciliation is deliberately out of scope: when a `files.list` lags a fresh commit badly
      * enough that a retry uploads anyway, two files end up carrying the same run id and this
      * returns one of them. Tidying that up means deleting from the user's Drive on the strength
      * of a listing that has already proved unreliable, which is a worse trade than the duplicate.
      */
     suspend fun findSavedRecording(uploadRunId: String): String? = withContext(Dispatchers.IO) {
-        val folders = ensureFolderStructure() ?: return@withContext null
         val drive = drive ?: return@withContext null
 
         val result = drive.files().list()
             .setQ(
                 "appProperties has { key='$UPLOAD_RUN_KEY' and " +
-                    "value='${escapeQueryLiteral(uploadRunId)}' } and " +
-                    "'${folders.rootId}' in parents and trashed = false"
+                    "value='${escapeQueryLiteral(uploadRunId)}' } and trashed = false"
             )
             .setFields("files(id)")
-            .execute()
+            .executeAsProbe()
 
         result.files?.firstOrNull()?.id
     }
+
+    /**
+     * Returns once Drive has answered a request that changes nothing, and throws otherwise, so a
+     * caller can find out that the network is dead before committing a transfer to it (#199).
+     * With no Drive client it returns without asking, and the upload that follows reports that.
+     */
+    suspend fun checkReachable() {
+        withContext(Dispatchers.IO) {
+            drive?.about()?.get()?.setFields("kind")?.executeAsProbe()
+        }
+    }
+
+    /** `execute()` with a shorter connect timeout, which only the built HTTP request exposes. */
+    private inline fun <reified T> DriveRequest<T>.executeAsProbe(): T =
+        buildHttpRequest()
+            .setConnectTimeout(PROBE_CONNECT_TIMEOUT_MS)
+            .execute()
+            .parseAs(T::class.java)
 
     /**
      * [uploadRunId] is required rather than defaulted, so a new saved-recording call site cannot
