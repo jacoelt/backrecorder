@@ -57,10 +57,12 @@ class DriveCloudStorage @Inject constructor(
 
         /**
          * Applies **per resolved address**, and googleapis.com resolves to about sixteen, so the
-         * client's 20s default is minutes on a network that drops packets (#199). This only
-         * shortens the life of an abandoned probe; [SavedRecordingUploader] bounds the wait.
+         * client's 20s default is minutes on a network that drops packets (#199).
+         * [SavedRecordingUploader] bounds the wait; this has to be short enough for that wait to
+         * get past several dead addresses (broken IPv6) to a working one, and it also shortens
+         * an abandoned probe's life.
          */
-        private const val PROBE_CONNECT_TIMEOUT_MS = 10_000
+        private const val PROBE_CONNECT_TIMEOUT_MS = 3_000
     }
 
     private val drive: Drive? get() = driveAuthManager.drive
@@ -166,6 +168,7 @@ class DriveCloudStorage @Inject constructor(
     /**
      * Returns once Drive has answered a request that changes nothing, and throws otherwise, so a
      * caller can find out that the network is dead before committing a transfer to it (#199).
+     * With no Drive client it returns without asking, and the upload that follows reports that.
      */
     suspend fun checkReachable() {
         withContext(Dispatchers.IO) {

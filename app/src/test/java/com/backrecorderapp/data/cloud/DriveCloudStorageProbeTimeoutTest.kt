@@ -63,7 +63,7 @@ class DriveCloudStorageProbeTimeoutTest {
             assertEquals("some-id", storage.findSavedRecording("run-id"))
 
             val probe = sent.single { it.url.contains("uploadRunId") }
-            assertEquals(10_000, probe.connectTimeoutMs)
+            assertEquals(3_000, probe.connectTimeoutMs)
         }
 
     @Test
@@ -71,7 +71,7 @@ class DriveCloudStorageProbeTimeoutTest {
         storage.checkReachable()
 
         assertTrue(sent.single().url, sent.single().url.contains("/about"))
-        assertEquals(10_000, sent.single().connectTimeoutMs)
+        assertEquals(3_000, sent.single().connectTimeoutMs)
     }
 
     @Test

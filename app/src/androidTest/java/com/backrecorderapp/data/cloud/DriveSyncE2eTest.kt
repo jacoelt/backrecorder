@@ -561,9 +561,12 @@ class DriveSyncE2eTest {
         awaitDriveQuiet()
 
         assertEquals(1, server.entries().count { it.name == "Silent Drive.m4a" })
-        assertTrue(
-            "The first reachability check must have gone unanswered",
-            server.recordedCalls().any { it.status == FakeDriveServer.UNANSWERED }
+        assertEquals(
+            "Silence must cost the attempt, and only an answered check may lead to a transfer",
+            listOf(FakeDriveServer.UNANSWERED, 200),
+            server.recordedCalls()
+                .filter { it.path.trimEnd('/').endsWith("/about") && it.query["fields"] == "kind" }
+                .map { it.status }
         )
     }
 

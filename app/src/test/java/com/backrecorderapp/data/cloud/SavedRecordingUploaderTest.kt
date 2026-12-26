@@ -969,6 +969,7 @@ class SavedRecordingUploaderTest {
         assertEquals(1, reported.size)
         verify(exactly = 1) { uploadFailureNotifier.notifyUploadFailed(any()) }
         coVerify(exactly = 0) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        coVerify(exactly = 0) { driveCloudStorage.findSavedRecording(any()) }
         collector.cancel()
     }
 
@@ -1032,6 +1033,21 @@ class SavedRecordingUploaderTest {
         }
 
         assertEquals(2, checks)
+        coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        assertTrue(reported.isEmpty())
+    }
+
+    @Test
+    fun `waits for a Drive that is slow to answer`() = runTest {
+        coEvery { driveCloudStorage.checkReachable() } coAnswers { delay(25_000L) }
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } returns "drive-id"
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        coVerify(exactly = 1) { driveCloudStorage.checkReachable() }
         coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
         assertTrue(reported.isEmpty())
     }
