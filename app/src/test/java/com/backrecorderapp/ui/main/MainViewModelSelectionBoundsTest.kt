@@ -251,7 +251,8 @@ class MainViewModelSelectionBoundsTest {
             NoOpCrashReporter,
             liveWaveform,
             ExpiringAudioRequest(),
-            ResumeRecordingRequest()
+            ResumeRecordingRequest(),
+            UnconfinedTestDispatcher()
         )
     }
 }

@@ -14,6 +14,7 @@ import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.RecordingStopReason
 import com.backrecorderapp.data.segment.SegmentManager
 import com.backrecorderapp.data.waveform.WaveformRepository
+import com.backrecorderapp.di.IoDispatcher
 import com.backrecorderapp.diagnostics.CrashReporter
 import com.backrecorderapp.domain.BlockReason
 import com.backrecorderapp.domain.GateResult
@@ -37,13 +38,17 @@ import com.backrecorderapp.service.ResumeRecordingRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -171,7 +176,8 @@ class MainViewModel @Inject constructor(
     private val crashReporter: CrashReporter,
     private val liveWaveform: LiveWaveform,
     private val expiringAudioRequest: ExpiringAudioRequest,
-    private val resumeRecordingRequest: ResumeRecordingRequest
+    private val resumeRecordingRequest: ResumeRecordingRequest,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : ViewModel() {
 
     /**
@@ -239,7 +245,7 @@ class MainViewModel @Inject constructor(
      */
     private var requestedSelectionLength = 0L
 
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val _uiState = MutableStateFlow(MainUiState(isRecording = RecordingService.isRunning.value))
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
@@ -294,15 +300,36 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Files are read once per segment emission, not on every live tick: a full buffer is ~1440 of
+     * them, and the live waveform publishes five times a second. The first emission goes out
+     * before its files are read, drawn as silence, so a reopened screen is usable meanwhile (#178).
+     *
+     * Only a complete segment's non-empty file is kept for later emissions: an open segment's file
+     * is not written yet, or only partly.
+     */
+    private fun segmentsWithWaveforms(): Flow<Pair<List<SegmentEntity>, List<FloatArray>>> = flow {
+        var finalWaveforms = emptyMap<String, FloatArray>()
+        var firstEmission = true
+        segmentManager.getAllSegments().collect { segments ->
+            if (firstEmission) {
+                firstEmission = false
+                emit(segments to segments.map { floatArrayOf() })
+            }
+            val waveforms = segments.map {
+                finalWaveforms[it.id] ?: waveformRepository.loadAmplitudes(File(it.waveformPath))
+            }
+            finalWaveforms = segments.zip(waveforms)
+                .filter { (segment, waveform) -> segment.isComplete && waveform.isNotEmpty() }
+                .associate { (segment, waveform) -> segment.id to waveform }
+            emit(segments to waveforms)
+        }
+    }.flowOn(ioDispatcher)
+
     private fun observeSegments() {
         viewModelScope.launch {
-            // Files are read once per segment emission, not on every live tick: a full buffer is
-            // ~1440 of them, and the live waveform publishes five times a second.
-            val segmentsWithWaveforms = segmentManager.getAllSegments().map { segments ->
-                segments to segments.map { waveformRepository.loadAmplitudes(File(it.waveformPath)) }
-            }
             combine(
-                segmentsWithWaveforms,
+                segmentsWithWaveforms(),
                 RecordingService.isRunning,
                 shownLiveWaveform
             ) { (segments, fileWaveforms), isRecording, live ->

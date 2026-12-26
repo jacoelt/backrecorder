@@ -140,7 +140,8 @@ class MainViewModelPurchaseTest {
         NoOpCrashReporter,
         LiveWaveform(),
         ExpiringAudioRequest(),
-        ResumeRecordingRequest()
+        ResumeRecordingRequest(),
+        UnconfinedTestDispatcher()
     )
 
     @Test

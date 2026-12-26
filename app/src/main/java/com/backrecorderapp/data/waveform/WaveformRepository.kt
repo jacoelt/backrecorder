@@ -1,6 +1,7 @@
 package com.backrecorderapp.data.waveform
 
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
@@ -21,9 +22,17 @@ class WaveformRepository @Inject constructor() {
         file.writeBytes(buffer.array())
     }
 
+    /**
+     * Empty when the file cannot be read. No `exists()` check first: retention deletes files while
+     * the main screen reads them, so one can vanish between the check and the read (#262). Any
+     * read error counts, since a missing drawing is not worth the process the recording runs in.
+     */
     fun loadAmplitudes(file: File): FloatArray {
-        if (!file.exists() || file.length() == 0L) return floatArrayOf()
-        val bytes = file.readBytes()
+        val bytes = try {
+            file.readBytes()
+        } catch (e: IOException) {
+            return floatArrayOf()
+        }
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val count = bytes.size / 4
         return FloatArray(count) { buffer.getFloat() }

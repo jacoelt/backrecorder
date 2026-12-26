@@ -238,7 +238,8 @@ class MainViewModelGapTest {
             NoOpCrashReporter,
             liveWaveform,
             expiringAudioRequest,
-            ResumeRecordingRequest()
+            ResumeRecordingRequest(),
+            UnconfinedTestDispatcher()
         )
     }
 }
