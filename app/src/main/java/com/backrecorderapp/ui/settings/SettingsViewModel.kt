@@ -44,7 +44,7 @@ enum class DriveError {
      */
     ACCOUNT_MISMATCH,
 
-    /** The action took effect, but storing it failed, so the next launch may not honour it. */
+    /** Storing a setting failed. The action still ran, but the old stored value stays in force. */
     SETTING_NOT_SAVED
 }
 
@@ -287,8 +287,9 @@ class SettingsViewModel @Inject constructor(
 
     /**
      * Every preference write in this view model goes through here (#97): a bare one crashes the
-     * app on a full disk, and a silent one leaves the next launch claiming a state the user did
-     * not choose. Callers carry on after a failure, since the action itself was still asked for.
+     * app on a full disk, and a silent one hides that the old value is still in force - for an
+     * upload mode at once, since the sync loop and the saved-recording upload read the stored
+     * one. Callers carry on after a failure, since the action itself was still asked for.
      */
     private suspend fun persist(what: String, block: suspend () -> Unit) {
         try {
@@ -472,7 +473,8 @@ class SettingsViewModel @Inject constructor(
             // Recorded before signing out: the OAuth grant survives sign-out, so if this write
             // never lands the next launch would silently restore the account the user removed.
             persist("Drive disconnect") { appPreferences.setDriveDisconnected(true) }
-            driveAuthManager.signOut()
+            // Forgetting the pinned account is a write of its own, made after the session is dropped.
+            persist("Drive sign-out") { driveAuthManager.signOut() }
             persist("upload mode on disconnect") {
                 appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
             }

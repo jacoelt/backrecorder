@@ -733,6 +733,18 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `a sign-out that cannot be saved is reported and still turns uploads off`() = runTest {
+        coEvery { driveAuthManager.signOut() } throws IOException()
+
+        val viewModel = createViewModel()
+        viewModel.disconnectDrive()
+        advanceUntilIdle()
+
+        assertEquals(DriveError.SETTING_NOT_SAVED, viewModel.driveError.value)
+        coVerify(exactly = 1) { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) }
+    }
+
+    @Test
     fun `an unsaved off mode on disconnect is reported and still signs out`() = runTest {
         coEvery { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) } throws IOException()
 
