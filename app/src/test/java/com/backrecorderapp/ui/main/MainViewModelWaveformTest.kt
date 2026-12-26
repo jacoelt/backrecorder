@@ -22,10 +22,12 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -42,6 +44,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelWaveformTest {
@@ -286,6 +292,96 @@ class MainViewModelWaveformTest {
         advanceUntilIdle()
 
         verify(exactly = segments.value.size) { waveformRepository.loadAmplitudes(any()) }
+    }
+
+    @Test
+    fun `a rotation reads only the files it has not read yet (issue 178)`() = runTest {
+        val partial = floatArrayOf(0.9f)
+        val final = floatArrayOf(0.5f)
+        every { waveformRepository.loadAmplitudes(match { it.name == "open.bin" }) } returnsMany
+            listOf(partial, floatArrayOf(), final)
+        val closed = open.copy(endTime = 121_000L, durationMs = 60_000L, isComplete = true)
+        val next = segment("next", startTime = 121_000L, endTime = 0L, isComplete = false)
+        val viewModel = openScreen()
+        advanceUntilIdle()
+
+        listOf(
+            listOf(completed, closed, next),
+            listOf(completed.copy(cloudUploaded = true), closed, next),
+            listOf(completed.copy(cloudUploaded = true), closed.copy(cloudUploaded = true), next)
+        ).forEach {
+            segments.value = it
+            advanceUntilIdle()
+        }
+
+        assertArrayEquals(floatArrayOf(0.1f, 0.2f, 0.5f, 0f), runs(viewModel.uiState.value.waveformData), 0f)
+        verify(exactly = 1) { waveformRepository.loadAmplitudes(match { it.name == "done.bin" }) }
+        // While open, closed but unreadable, and closed with its final file; the fourth emission reuses that one.
+        verify(exactly = 3) { waveformRepository.loadAmplitudes(match { it.name == "open.bin" }) }
+    }
+
+    @Test
+    fun `the buffer is shown while its waveform files are still being read off the caller's thread (issue 178)`() = runTest {
+        val readerThreads = ConcurrentLinkedQueue<String>()
+        val finishReading = CountDownLatch(1)
+        every { waveformRepository.loadAmplitudes(any()) } answers {
+            readerThreads += Thread.currentThread().name
+            finishReading.await(2, TimeUnit.SECONDS)
+            if (firstArg<java.io.File>().name == "done.bin") completedAmplitudes else floatArrayOf()
+        }
+        val ioThread = Executors.newSingleThreadExecutor { Thread(it, "waveform-io") }.asCoroutineDispatcher()
+        try {
+            val viewModel = buildViewModel(ioThread)
+            waitUntil { viewModel.uiState.value.segments.isNotEmpty() }
+            assertEquals(listOf(completed, open), viewModel.uiState.value.segments)
+            assertTrue(viewModel.uiState.value.waveformData.all { it == 0f })
+
+            finishReading.countDown()
+            waitUntil { viewModel.uiState.value.waveformData.any { it != 0f } }
+            assertArrayEquals(completedThenSilentOpenMinute, runs(viewModel.uiState.value.waveformData), 0f)
+            assertTrue(readerThreads.all { it.startsWith("waveform-io") })
+        } finally {
+            finishReading.countDown()
+            ioThread.close()
+        }
+    }
+
+    @Test
+    fun `a screen reopened while recording says so before any segment has loaded (issue 196)`() = runTest {
+        every { segmentManager.getAllSegments() } returns MutableSharedFlow()
+
+        assertTrue(buildViewModel().uiState.value.isRecording)
+    }
+
+    @Test
+    fun `a rotation never blanks a waveform already drawn (issue 178)`() = runTest {
+        val viewModel = openScreen()
+        advanceUntilIdle()
+        val frames = mutableListOf<FloatArray>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect { frames += it.waveformData }
+        }
+        val framesBefore = frames.size
+
+        segments.value = listOf(
+            completed,
+            open.copy(endTime = 121_000L, durationMs = 60_000L, isComplete = true),
+            segment("next", startTime = 121_000L, endTime = 0L, isComplete = false)
+        )
+        advanceUntilIdle()
+
+        assertTrue(frames.size > framesBefore)
+        assertTrue(frames.none { frame -> frame.all { it == 0f } })
+    }
+
+    @Test
+    fun `a picker answered before any segment has loaded does not save the whole buffer (issue 196)`() = runTest {
+        every { segmentManager.getAllSegments() } returns MutableSharedFlow()
+
+        buildViewModel().saveRecording(mockk(relaxed = true))
+        advanceUntilIdle()
+
+        assertEquals(0L to 0L, savedRanges.single())
     }
 
     @Test
@@ -540,12 +636,22 @@ class MainViewModelWaveformTest {
             }
         }
 
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!condition()) {
+            assertTrue("Timed out", System.currentTimeMillis() < deadline)
+            Thread.sleep(5)
+        }
+    }
+
     /** The open segment's edge is the wall clock, whose resolution is ~15 ms on Windows. */
     private fun waitForClockPast(time: Long) {
         while (System.currentTimeMillis() <= time) Thread.sleep(1)
     }
 
-    private fun buildViewModel(): MainViewModel {
+    private fun buildViewModel(
+        ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher()
+    ): MainViewModel {
         val context = mockk<Context>(relaxed = true)
         val cloudSyncManager = mockk<CloudSyncManager>(relaxed = true)
         every { cloudSyncManager.recoveryMessage } returns MutableStateFlow(null)
@@ -571,7 +677,8 @@ class MainViewModelWaveformTest {
             NoOpCrashReporter,
             liveWaveform,
             ExpiringAudioRequest(),
-            ResumeRecordingRequest()
+            ResumeRecordingRequest(),
+            ioDispatcher
         )
     }
 

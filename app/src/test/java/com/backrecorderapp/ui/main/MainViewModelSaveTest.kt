@@ -150,7 +150,8 @@ class MainViewModelSaveTest {
         crashReporter,
         LiveWaveform(),
         ExpiringAudioRequest(),
-        ResumeRecordingRequest()
+        ResumeRecordingRequest(),
+        UnconfinedTestDispatcher()
     )
 
     /** A screen the test can leave for good: clearing the store is what runs `onCleared`. */

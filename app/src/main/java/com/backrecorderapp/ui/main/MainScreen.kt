@@ -179,7 +179,7 @@ fun MainScreen(
         if (!resumeRequested) return@LaunchedEffect
         lifecycleOwner.lifecycle.runOnceWhileStarted {
             viewModel.consumeResumeRecordingRequest()
-            // Not uiState: a view model created by this very tap reads false until segments load.
+            // Not uiState, which follows the service only once segments have loaded.
             if (!RecordingService.isRunning.value) startRecording()
         }
     }

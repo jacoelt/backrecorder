@@ -1,9 +1,10 @@
+- Fixed a crash that could end recordings.
+- Opens faster, even with damaged settings; shows if it's recording.
 - Selections survive interruptions; saves don't stall.
-- Handles work at waveform edges.
-- Opens even with a damaged settings file.
-- A live "15 min" selection keeps its length and stays free.
-- After a stop, the last 24h is kept up to 3 days, with a warning before deletion; gaps show.
-- After a restart, resume recording in one tap.
-- Marketing measurement removed.
-- Settings: privacy policy link, unsaved-change warning.
-- Drive: disconnect to switch account; failed backups reported in minutes.
+- Handles work at the edges.
+- A live "15 min" selection stays 15 min and free.
+- After a stop, the last 24h is kept up to 3 days, with deletion warning; gaps show.
+- After a restart, resume in a tap.
+- Marketing tracking removed.
+- Settings: privacy policy, unsaved-change warning.
+- Drive: switch account, quick failure alerts.

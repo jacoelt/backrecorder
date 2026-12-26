@@ -47,4 +47,15 @@ class WaveformRepositoryTest {
         val result = repository.loadAmplitudes(file)
         assertTrue(result.isEmpty())
     }
+
+    /** Retention deletes files while the main screen reads them, so a check just before the read proves nothing. */
+    @Test
+    fun `a file deleted between being seen and being read loads as empty (issue 262)`() {
+        val vanished = object : File(tempFolder.root, "pruned.bin") {
+            override fun exists() = true
+            override fun length() = 8L
+        }
+
+        assertTrue(repository.loadAmplitudes(vanished).isEmpty())
+    }
 }

@@ -26,12 +26,15 @@ class LifecycleExtTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var lifecycle: LifecycleRegistry
 
+    // LifecycleRegistry holds its owner weakly, and stops notifying observers once it is collected.
+    private val owner = object : LifecycleOwner {
+        override val lifecycle: Lifecycle get() = this@LifecycleExtTest.lifecycle
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        lifecycle = LifecycleRegistry.createUnsafe(object : LifecycleOwner {
-            override val lifecycle: Lifecycle get() = this@LifecycleExtTest.lifecycle
-        })
+        lifecycle = LifecycleRegistry.createUnsafe(owner)
         lifecycle.currentState = Lifecycle.State.CREATED
     }
 
