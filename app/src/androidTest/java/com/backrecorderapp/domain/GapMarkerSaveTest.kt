@@ -158,7 +158,7 @@ class GapMarkerSaveTest {
         val tones = mutableListOf<MutableList<Double>>()
         var inTone = false
         for (window in decode(file).asList().chunked(PITCH_WINDOW_SAMPLES)) {
-            val audible = sqrt(window.sumOf { it.toDouble() * it } / window.size) > SILENCE_RMS
+            val audible = sqrt(window.sumOf { it.toDouble() * it } / window.size) > TONE_RMS
             if (audible) {
                 if (!inTone) tones += mutableListOf<Double>()
                 pitchHz(window)?.let { tones.last() += it }
@@ -168,7 +168,7 @@ class GapMarkerSaveTest {
         return tones
     }
 
-    /** From the spacing of rising zero crossings, so a window only partly filled still reads true. */
+    /** From the spacing of rising zero crossings. */
     private fun pitchHz(window: List<Short>): Double? {
         val crossings = (1 until window.size).filter { window[it - 1] < 0 && window[it] >= 0 }
         if (crossings.size < 3) return null
@@ -250,8 +250,12 @@ class GapMarkerSaveTest {
 
         /** 20 ms, over which the marker's pitch moves by about 45 Hz. */
         const val PITCH_WINDOW_SAMPLES = 320
-        const val PITCH_TOLERANCE_HZ = 60.0
-        const val SILENCE_RMS = 200.0
+
+        /** A sweep's first and last full windows sit up to a window and a half from its ends. */
+        const val PITCH_TOLERANCE_HZ = 80.0
+
+        /** Below the marker's 2300, to skip the fades, where encoder noise swamps the pitch. */
+        const val TONE_RMS = 1_500.0
 
         const val CODEC_TIMEOUT_US = 10_000L
         const val MAX_IDLE_SPINS = 500
