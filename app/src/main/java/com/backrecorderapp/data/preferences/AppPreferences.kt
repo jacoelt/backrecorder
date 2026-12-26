@@ -68,8 +68,8 @@ class AppPreferences @Inject constructor(
      * bare and its caller handles the failure: a null Drive account, for one, would unpin uploads
      * from the account they belong to.
      *
-     * The fallback is skipped once a value has been read: a disclaimer turning "not accepted"
-     * mid-session would throw the user out of the screen they are on.
+     * The fallback is skipped once this collection has read a value: a disclaimer turning
+     * "not accepted" mid-session would throw the user out of the screen they are on.
      */
     private fun <T> readOr(fallback: T, transform: (Preferences) -> T): Flow<T> = flow {
         var hasRead = false
