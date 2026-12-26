@@ -88,7 +88,8 @@ class DriveAuthManager @Inject constructor(
         /**
          * How long any single Play Services authorization call may take. Generous: it is a
          * local IPC that normally answers in well under a second, and a bound that fires on a
-         * merely slow device would report a working grant as failed.
+         * merely slow device would report a working grant as failed. The revocation is the
+         * exception: it goes to the network, and is bounded because the next connect waits for it.
          */
         private const val PLAY_SERVICES_TIMEOUT_MS = 30_000L
 
