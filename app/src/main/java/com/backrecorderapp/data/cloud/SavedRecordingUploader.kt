@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -26,6 +27,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -70,13 +73,20 @@ class SavedRecordingUploader @Inject constructor(
         /**
          * A backstop, not the real bound. `execute()` blocks, so this cannot interrupt a stalled
          * transfer - it only fires once the call returns on its own. What actually bounds one is
-         * google-http-client's own 20s connect / 20s read defaults, which are left alone on
+         * google-http-client's own 20s connect / 20s read defaults - the connect one *per
+         * resolved address*, which is why [askDrive] comes first. They are left alone on
          * purpose: the read timeout is per socket read rather than per transfer, so a large
          * upload still making progress never trips it, and widening them would only weaken the
          * one thing stopping a half-open socket from holding [uploadMutex] indefinitely. This
          * catches the case of a transfer trickling just fast enough never to trip those.
          */
         private const val UPLOAD_TIMEOUT_MS = 10 * 60 * 1000L
+
+        /**
+         * How long a run waits for Drive to answer a small request before calling it unreachable
+         * (#199). It includes a possible token refresh, so it is not tighter than this.
+         */
+        private const val DRIVE_ANSWER_TIMEOUT_MS = 30_000L
 
         /**
          * Billing often has not answered yet when the user saves, and [SubscriptionGate.isPremium]
@@ -238,13 +248,20 @@ class SavedRecordingUploader @Inject constructor(
 
     private enum class Attempt { UPLOADED, RETRYABLE, THROTTLED, TERMINAL }
 
+    /**
+     * [id] is stamped on whatever this run uploads, so a retry can ask Drive for its own earlier
+     * attempt by identity rather than guess at it from the name and size.
+     */
+    private class UploadRun(val file: File, val displayName: String) {
+        val id: String = UUID.randomUUID().toString()
+        var transferStarted = false
+    }
+
     private suspend fun upload(file: File, displayName: String) {
-        // Stamped on whatever this run uploads, so a retry can ask Drive for its own earlier
-        // attempt by identity rather than guess at it from the name and size.
-        val runId = UUID.randomUUID().toString()
+        val run = UploadRun(file, displayName)
 
         for (attempt in 1..MAX_ATTEMPTS) {
-            when (val outcome = attemptUpload(file, displayName, attempt, runId)) {
+            when (val outcome = attemptUpload(run, attempt)) {
                 Attempt.UPLOADED -> return
                 Attempt.TERMINAL -> break
                 else -> {
@@ -279,9 +296,9 @@ class SavedRecordingUploader @Inject constructor(
         // outside the lock and the probe only runs once the transport is back, because with
         // none a doomed request holds the lock - and every save queued behind it - for the whole
         // connect timeout before the user hears anything.
-        if (awaitTransport() && uploadMutex.withLock { alreadyOnDrive(runId) } != null) {
-            return
-        }
+        //
+        // A run that never started a transfer has nothing to find, so it reports at once.
+        if (run.transferStarted && awaitTransport() && landedAfterAll(run)) return
         // Turning uploads off during that wait is the user declining the copy, as between attempts.
         if (appPreferences.cloudUploadMode.first() == CloudUploadMode.OFF) return
 
@@ -292,30 +309,34 @@ class SavedRecordingUploader @Inject constructor(
         reportFailure(displayName)
     }
 
+    private suspend fun landedAfterAll(run: UploadRun): Boolean = try {
+        uploadMutex.withLock { alreadyOnDrive(run.id) } != null
+    } catch (e: DriveUnreachableException) {
+        Log.w(TAG, "Drive did not answer whether the last attempt landed", e)
+        false
+    }
+
     /**
-     * One transfer and the probe in front of it, under the lock.
+     * One transfer and the check in front of it, under the lock.
      *
      * The lock covers those two and nothing else, so that exactly one saved recording is on the
      * wire at a time through the single Drive client. What stops a stalled transfer holding it -
      * and every save queued behind it - is the socket timeout on the Drive request itself, since
-     * a coroutine timeout cannot interrupt the blocking call underneath. The probe needs no
-     * [UPLOAD_TIMEOUT_MS] for that same reason: it is one small metadata response under those
-     * same socket bounds, with no trickling transfer for a backstop to catch.
+     * a coroutine timeout cannot interrupt the blocking call underneath. On a network that drops
+     * packets that is minutes per request, so no transfer starts until Drive has answered
+     * something small within [DRIVE_ANSWER_TIMEOUT_MS] (#199).
      */
-    private suspend fun attemptUpload(
-        file: File,
-        displayName: String,
-        attempt: Int,
-        runId: String
-    ): Attempt =
+    private suspend fun attemptUpload(run: UploadRun, attempt: Int): Attempt =
         uploadMutex.withLock {
             try {
-                // Not on the first attempt: nothing of this run's can be on Drive yet.
-                if (attempt > 1) {
-                    alreadyOnDrive(runId)?.let { return@withLock Attempt.UPLOADED }
+                if (run.transferStarted) {
+                    alreadyOnDrive(run.id)?.let { return@withLock Attempt.UPLOADED }
+                } else {
+                    requireReachable()
                 }
+                run.transferStarted = true
                 val uploadedId = withTimeout(UPLOAD_TIMEOUT_MS) {
-                    driveCloudStorage.uploadSavedRecording(file, displayName, runId)
+                    driveCloudStorage.uploadSavedRecording(run.file, run.displayName, run.id)
                 }
                 if (uploadedId != null) return@withLock Attempt.UPLOADED
                 Log.w(TAG, "Drive refused the upload of a saved recording (attempt $attempt)")
@@ -368,20 +389,60 @@ class SavedRecordingUploader @Inject constructor(
      * copy and spends the user's quota.
      *
      * Null is the answer whenever this cannot be sure - a `files.list` lagging a fresh commit, a
-     * probe that throws - because a duplicate costs quota while a missing backup costs the copy
-     * the user was promised.
+     * probe Drive refuses - because a duplicate costs quota while a missing backup costs the copy
+     * the user was promised. A Drive that does not answer at all throws instead: a transfer
+     * started then would only stall.
      */
     private suspend fun alreadyOnDrive(runId: String): String? =
         try {
-            driveCloudStorage.findSavedRecording(runId)?.also {
+            askDrive { driveCloudStorage.findSavedRecording(runId) }?.also {
                 Log.w(TAG, "An earlier attempt had already uploaded this recording")
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: DriveUnreachableException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Could not check whether an earlier attempt landed", e)
             null
         }
+
+    /** Throws only when Drive is silent; any answer, even an error, leaves the verdict to the upload. */
+    private suspend fun requireReachable() {
+        try {
+            askDrive { driveCloudStorage.checkReachable() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DriveUnreachableException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Drive refused the reachability check", e)
+        }
+    }
+
+    private class DriveUnreachableException(cause: Throwable? = null) :
+        IOException("Drive did not answer", cause)
+
+    /**
+     * Runs a small Drive [request] and waits a bounded time for it.
+     *
+     * The wait is **abandoned**, not the request: it ends in a blocking `execute()` no
+     * cancellation can cut short, so it runs on the application scope and finishes there alone,
+     * as in `DriveAuthManager`'s identity lookup (#102). Only for requests that change nothing
+     * the user would notice - an abandoned upload could still land after being reported failed.
+     */
+    private suspend fun <T> askDrive(request: suspend () -> T): T {
+        val asked = applicationScope.async { runCatching { request() } }
+        try {
+            val answer = withTimeoutOrNull(DRIVE_ANSWER_TIMEOUT_MS) { asked.await() }
+                ?: throw DriveUnreachableException()
+            return answer.getOrElse { e ->
+                throw if (e is SocketTimeoutException) DriveUnreachableException(e) else e
+            }
+        } finally {
+            asked.cancel()
+        }
+    }
 
     /**
      * The in-app message goes up first and unconditionally, then the notification, wrapped so an

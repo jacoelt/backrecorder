@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.api.client.http.FileContent
 import com.google.api.client.http.HttpResponseException
 import com.google.api.services.drive.Drive
+import com.google.api.services.drive.DriveRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -53,6 +54,12 @@ class DriveCloudStorage @Inject constructor(
         /** Recovery moves are two write requests per file; pace them so Drive does not throttle. */
         private const val RECOVERY_BATCH_SIZE = 50
         private const val RECOVERY_BATCH_PAUSE_MS = 1_000L
+
+        /**
+         * Applies **per resolved address**, and googleapis.com resolves to about sixteen, so the
+         * client's 20s default is minutes on a network that drops packets (#199).
+         */
+        private const val PROBE_CONNECT_TIMEOUT_MS = 10_000
     }
 
     private val drive: Drive? get() = driveAuthManager.drive
@@ -149,10 +156,27 @@ class DriveCloudStorage @Inject constructor(
                     "'${folders.rootId}' in parents and trashed = false"
             )
             .setFields("files(id)")
-            .execute()
+            .executeAsProbe()
 
         result.files?.firstOrNull()?.id
     }
+
+    /**
+     * Returns once Drive has answered a request that changes nothing, and throws otherwise, so a
+     * caller can find out that the network is dead before committing a transfer to it (#199).
+     */
+    suspend fun checkReachable() {
+        withContext(Dispatchers.IO) {
+            drive?.about()?.get()?.setFields("kind")?.executeAsProbe()
+        }
+    }
+
+    /** `execute()` with a shorter connect timeout, which only the built HTTP request exposes. */
+    private inline fun <reified T> DriveRequest<T>.executeAsProbe(): T =
+        buildHttpRequest()
+            .setConnectTimeout(PROBE_CONNECT_TIMEOUT_MS)
+            .execute()
+            .parseAs(T::class.java)
 
     /**
      * [uploadRunId] is required rather than defaulted, so a new saved-recording call site cannot

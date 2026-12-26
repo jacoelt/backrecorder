@@ -1,6 +1,8 @@
 package com.backrecorderapp.data.cloud
 
 import android.util.Log
+import com.google.api.client.http.HttpRequest
+import com.google.api.client.http.HttpResponse
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.model.FileList
 import io.mockk.every
@@ -60,6 +62,12 @@ class DriveCloudStorageFindSavedRecordingTest {
             listRequest
         }
         every { listRequest.execute() } answers { responses.removeFirst() }
+        val httpRequest = mockk<HttpRequest>()
+        val httpResponse = mockk<HttpResponse>()
+        every { listRequest.buildHttpRequest() } returns httpRequest
+        every { httpRequest.setConnectTimeout(any()) } returns httpRequest
+        every { httpRequest.execute() } returns httpResponse
+        every { httpResponse.parseAs(FileList::class.java) } answers { responses.removeFirst() }
 
         storage = DriveCloudStorage(authManager)
 

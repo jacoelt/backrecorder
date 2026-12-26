@@ -540,6 +540,33 @@ class DriveSyncE2eTest {
         )
     }
 
+    /**
+     * A Drive that is silent when a save's upload starts costs one attempt, not the backup
+     * (#199). Only the real client turns a silent socket into the exception the uploader keys on.
+     */
+    @Test
+    fun aSavedRecordingStillUploadsAfterDriveWasSilentAtFirst() = runBlocking {
+        authorize()
+        appPreferences.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
+
+        server.ignoreNextReachabilityCheck()
+        val saved = File(appContext.cacheDir, "Silent Drive.m4a").apply {
+            writeBytes(ByteArray(64) { it.toByte() })
+        }
+        savedRecordingUploader.enqueue(saved, "Silent Drive.m4a")
+
+        awaitUntil("The saved recording never reached the fake Drive", LOOP_TIMEOUT_MS) {
+            server.entries().any { it.name == "Silent Drive.m4a" }
+        }
+        awaitDriveQuiet()
+
+        assertEquals(1, server.entries().count { it.name == "Silent Drive.m4a" })
+        assertTrue(
+            "The first reachability check must have gone unanswered",
+            server.recordedCalls().any { it.status == FakeDriveServer.UNANSWERED }
+        )
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private suspend fun authorize() {

@@ -114,6 +114,8 @@ class FakeDriveServer @Inject constructor() {
     @Volatile
     private var failNextUploadBeforeStoring: Boolean = false
 
+    private val unansweredReachabilityChecks = AtomicInteger(0)
+
     @Volatile
     private var accountId: String = DEFAULT_ACCOUNT_ID
 
@@ -203,6 +205,7 @@ class FakeDriveServer @Inject constructor() {
         uploadSessions.clear()
         failNextUploadResponse = false
         failNextUploadBeforeStoring = false
+        unansweredReachabilityChecks.set(0)
         accountId = DEFAULT_ACCOUNT_ID
         accountEmail = DEFAULT_ACCOUNT_EMAIL
     }
@@ -240,6 +243,15 @@ class FakeDriveServer @Inject constructor() {
      */
     fun failNextUploadBeforeStoring() {
         failNextUploadBeforeStoring = true
+    }
+
+    /**
+     * Holds the next reachability check's connection open without answering, as a network that
+     * drops packets looks to the client (#199). One-shot, and only that request: the identity
+     * lookup asks the same endpoint for different fields.
+     */
+    fun ignoreNextReachabilityCheck() {
+        unansweredReachabilityChecks.set(1)
     }
 
     /** Makes the server answer 401 to [token], as Drive does once a token is no longer good. */
@@ -328,6 +340,21 @@ class FakeDriveServer @Inject constructor() {
             client.use { socket ->
                 val input = socket.getInputStream().buffered()
                 val request = readRequest(input) ?: return
+                if (isReachabilityCheck(request) &&
+                    unansweredReachabilityChecks.getAndUpdate { maxOf(0, it - 1) } > 0
+                ) {
+                    calls += Call(
+                        request.method,
+                        request.path,
+                        request.query,
+                        request.bearerToken(),
+                        UNANSWERED
+                    )
+                    // Ends when the client gives up and hangs up, or when stop() closes it.
+                    client.soTimeout = 0
+                    while (input.read() != -1) Unit
+                    return
+                }
                 val response = try {
                     handle(request)
                 } catch (e: Exception) {
@@ -348,6 +375,9 @@ class FakeDriveServer @Inject constructor() {
             unregister(client)
         }
     }
+
+    private fun isReachabilityCheck(request: Request): Boolean =
+        request.path.trimEnd('/').endsWith("/about") && request.query["fields"] == "kind"
 
     private fun handle(request: Request): Response {
         val token = request.bearerToken()
@@ -805,6 +835,9 @@ class FakeDriveServer @Inject constructor() {
         const val FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
         const val DEFAULT_ACCOUNT_ID = "fake-account-1"
         const val DEFAULT_ACCOUNT_EMAIL = "first@example.com"
+
+        /** The [Call.status] of a request the server deliberately never answered. */
+        const val UNANSWERED = 0
 
         private const val BACKLOG = 16
 

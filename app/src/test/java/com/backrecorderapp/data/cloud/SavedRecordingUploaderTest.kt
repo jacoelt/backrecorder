@@ -23,6 +23,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.SocketTimeoutException
 
 /**
  * The saved-recording Drive copy (issue #84).
@@ -949,7 +952,104 @@ class SavedRecordingUploaderTest {
         assertEquals(1, reported.size)
     }
 
+    /**
+     * Issue #199: a per-app firewall lets every request stall for minutes, and the user heard
+     * nothing about a lost backup for as long as those stalls added up to.
+     */
+    @Test
+    fun `reports within two minutes when Drive never answers`() = runTest {
+        blackholeDrive()
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val reported = mutableListOf<String>()
+        val collector = launch { uploader.uploadFailures.collect { reported += it } }
+
+        uploader.enqueue(sourceFile(), "My Recording.m4a")
+        advanceTimeBy(2 * 60_000L)
+
+        assertEquals(1, reported.size)
+        verify(exactly = 1) { uploadFailureNotifier.notifyUploadFailed(any()) }
+        coVerify(exactly = 0) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        collector.cancel()
+    }
+
+    @Test
+    fun `reports two saves promptly when Drive never answers either`() = runTest {
+        blackholeDrive()
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+        val reported = mutableListOf<String>()
+        val collector = launch { uploader.uploadFailures.collect { reported += it } }
+
+        uploader.enqueue(sourceFile("a.m4a"), "a.m4a")
+        uploader.enqueue(sourceFile("b.m4a"), "b.m4a")
+        advanceTimeBy(4 * 60_000L)
+
+        assertEquals(2, reported.size)
+        collector.cancel()
+    }
+
+    /** A blocking socket call ignores cancellation, so the wait has to be left, not cancelled. */
+    private fun blackholeDrive() {
+        val stall: suspend () -> Nothing = {
+            withContext(NonCancellable) { delay(STALLED_REQUEST_MS) }
+            throw SocketTimeoutException("failed to connect")
+        }
+        coEvery { driveCloudStorage.checkReachable() } coAnswers { stall() }
+        coEvery { driveCloudStorage.findSavedRecording(any()) } coAnswers { stall() }
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } coAnswers { stall() }
+    }
+
+    @Test
+    fun `uploads once Drive answers again within the run`() = runTest {
+        var checks = 0
+        coEvery { driveCloudStorage.checkReachable() } coAnswers {
+            checks++
+            if (checks == 1) throw SocketTimeoutException("failed to connect")
+        }
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } returns "drive-id"
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        assertEquals(2, checks)
+        coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        assertTrue(reported.isEmpty())
+    }
+
+    /** Only silence means unreachable; an answer, even an error, leaves the verdict to the upload. */
+    @Test
+    fun `uploads anyway when the reachability check is refused rather than unanswered`() = runTest {
+        coEvery { driveCloudStorage.checkReachable() } throws httpError(500, "")
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } returns "drive-id"
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        assertTrue(reported.isEmpty())
+    }
+
+    @Test
+    fun `does not cut short a transfer that outlasts the reachability bound`() = runTest {
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } coAnswers {
+            delay(5 * 60_000L)
+            "drive-id"
+        }
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        assertTrue(reported.isEmpty())
+    }
+
     private companion object {
+        const val STALLED_REQUEST_MS = 320_000L
         val RECORDING_BYTES = ByteArray(16) { it.toByte() }
     }
 }
