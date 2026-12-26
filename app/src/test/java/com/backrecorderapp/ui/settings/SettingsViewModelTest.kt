@@ -166,7 +166,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `does not restore the session after an explicit disconnect`() = runTest {
-        // The OAuth grant survives sign-out, so an unconditional restore would silently
+        // The OAuth grant can survive sign-out, so an unconditional restore would silently
         // reconnect the account the user just removed.
         driveDisconnected.value = true
 
@@ -643,7 +643,7 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         verify(exactly = 1) { cloudSyncManager.stopSync() }
-        // Order matters: the OAuth grant outlives sign-out, so if the flag write never lands the
+        // Order matters: the OAuth grant can outlive sign-out, so if the flag write never lands the
         // next launch would silently restore the account the user just removed.
         coVerifyOrder {
             appPreferences.setDriveDisconnected(true)

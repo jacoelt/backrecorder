@@ -470,7 +470,7 @@ class SettingsViewModel @Inject constructor(
     fun disconnectDrive() {
         viewModelScope.launch {
             cloudSyncManager.stopSync()
-            // Recorded before signing out: the OAuth grant survives sign-out, so if this write
+            // Recorded before signing out: the OAuth grant can survive sign-out, so if this write
             // never lands the next launch would silently restore the account the user removed.
             persist("Drive disconnect") { appPreferences.setDriveDisconnected(true) }
             // Forgetting the pinned account is a write of its own, made after the session is dropped.

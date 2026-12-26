@@ -10,6 +10,7 @@ import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.di.ApplicationScope
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.common.api.Scope
 import com.google.api.client.http.HttpRequestInitializer
 import com.google.api.services.drive.Drive
@@ -17,6 +18,8 @@ import com.google.api.services.drive.DriveScopes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -84,7 +88,8 @@ class DriveAuthManager @Inject constructor(
         /**
          * How long any single Play Services authorization call may take. Generous: it is a
          * local IPC that normally answers in well under a second, and a bound that fires on a
-         * merely slow device would report a working grant as failed.
+         * merely slow device would report a working grant as failed. The revocation is the
+         * exception: it goes to the network, and is bounded because the next connect waits for it.
          */
         private const val PLAY_SERVICES_TIMEOUT_MS = 30_000L
 
@@ -158,6 +163,9 @@ class DriveAuthManager @Inject constructor(
     /** Guarded by [sessionMutex]; see `sharedLookupFor`. */
     private val lookupsInFlight = mutableMapOf<String, OutstandingLookup>()
 
+    /** The last sign-out's revocation, which may still be running. Guarded by [sessionMutex]. */
+    private var revocation: Job? = null
+
     private val tokenMutex = Mutex()
     /** Read without [tokenMutex] by the late pin only - see `pinWhateverTheOrphanResolves`. */
     @Volatile
@@ -184,6 +192,8 @@ class DriveAuthManager @Inject constructor(
      * exists (no UI shown), otherwise a pending intent the caller must launch.
      */
     suspend fun authorize(): AuthorizationOutcome = sessionMutex.withLock {
+        // Asked while the old grant is still being withdrawn, Play Services would hand it back.
+        revocation?.join()
         loadPin()
         val result = try {
             withTimeout(PLAY_SERVICES_TIMEOUT_MS) {
@@ -244,15 +254,46 @@ class DriveAuthManager @Inject constructor(
         }
 
     /**
-     * Drops the session and forgets the pinned account, so the next connect is free to choose a
-     * different one. Keeping the pin here would make switching accounts impossible.
+     * Drops the session, forgets the pinned account and revokes the grant at Google, so the next
+     * connect is free to choose a different account. All three are needed: a kept pin refuses any
+     * other account, and a kept grant is handed back silently, with no account chooser.
+     *
+     * Only for a disconnect the user asked for. A lapsed subscription keeps its grant (#85).
+     *
+     * Returns without waiting for Google: the revocation is a network call, and a caller scoped
+     * to a screen must neither stall on it nor cancel it by leaving. The rest is not cancellable
+     * either, the wait for the lock included: a slow restore can hold it for tens of seconds.
      */
-    suspend fun signOut() = sessionMutex.withLock {
-        clearLocked()
-        appPreferences.setDriveAccount(null, null)
-        pinnedAccountId = null
-        pinnedEmail = null
-        pinLoaded = true
+    suspend fun signOut() = withContext(NonCancellable) {
+        sessionMutex.withLock {
+            val email = pinnedEmail?.takeIf { it.isNotEmpty() }
+            val hasGrantToRevoke = driveService != null || email != null
+            clearLocked()
+            if (hasGrantToRevoke) {
+                revocation = applicationScope.launch { revokeGrant(email) }
+            }
+            appPreferences.setDriveAccount(null, null)
+            pinnedAccountId = null
+            pinnedEmail = null
+            pinLoaded = true
+        }
+    }
+
+    /** Best effort: offline, the grant survives and the next connect reuses it silently. */
+    private suspend fun revokeGrant(email: String?) {
+        try {
+            val request = RevokeAccessRequest.builder()
+                .setScopes(listOf(driveScope))
+                .apply { email?.let { setAccount(Account(it, GOOGLE_ACCOUNT_TYPE)) } }
+                .build()
+            withTimeout(PLAY_SERVICES_TIMEOUT_MS) { authorizationClient.revokeAccess(request) }
+        } catch (e: TimeoutCancellationException) {
+            Log.w(TAG, "Play Services did not answer the Drive revocation in time")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not revoke the Drive grant", e)
+        }
     }
 
     /** Caller must hold [sessionMutex]. */

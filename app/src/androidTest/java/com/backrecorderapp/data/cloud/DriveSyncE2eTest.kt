@@ -366,9 +366,17 @@ class DriveSyncE2eTest {
         assertNotNull("Could not resolve the first account's folders", first)
         val firstGeneration = driveAuthManager.grantGeneration
 
+        val firstEmail = appPreferences.driveAccountEmail.first()
+        assertNotNull("The first account should have been pinned", firstEmail)
         driveAuthManager.signOut()
         server.switchAccount("fake-account-2", "second@example.com")
         authorize()
+
+        assertEquals(
+            "Disconnecting should have revoked the first account's grant",
+            listOf(firstEmail),
+            authorizationClient.revokedAccounts()
+        )
 
         assertTrue(
             "grantGeneration did not change across a disconnect and reconnect",

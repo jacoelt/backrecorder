@@ -2,6 +2,7 @@
 - Selection handles work at the waveform's edges.
 - A live-edge "15 min" selection keeps its length and stays free.
 - Audio is kept after a stop: the last 24h stays up to 3 days, gaps show, you're warned before deletion.
-- After a restart, you can resume recording in one tap.
-- Marketing measurement removed; crash reports stay optional.
-- Settings links to the privacy policy and warns if a change can't be saved.
+- After a restart, resume recording in one tap.
+- Marketing measurement removed.
+- Settings links to the privacy policy and warns if a change isn't saved.
+- Drive: disconnect to pick another account.

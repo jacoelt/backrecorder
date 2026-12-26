@@ -89,8 +89,8 @@ class BackRecorderApp : Application() {
             // billing has only just been asked and still reports FREE for everyone, so gating
             // here would stop a paying subscriber - and persisting OFF would erase their setting.
 
-            // The OAuth grant outlives an explicit disconnect, so restoring silently here would
-            // reconnect the account the user just removed.
+            // The OAuth grant can outlive a disconnect (the revocation is best effort), so
+            // restoring silently here would reconnect the account the user just removed.
             if (appPreferences.driveDisconnected.first()) return@launch
 
             if (!driveAuthManager.restoreSession()) {
