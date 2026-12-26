@@ -44,6 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 
 /**
@@ -1016,6 +1017,19 @@ class SavedRecordingUploaderTest {
         coEvery { driveCloudStorage.checkReachable() } coAnswers { stall() }
         coEvery { driveCloudStorage.findSavedRecording(any()) } coAnswers { stall() }
         coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } coAnswers { stall() }
+    }
+
+    @Test
+    fun `starts no transfer when the connection to Drive is refused`() = runTest {
+        coEvery { driveCloudStorage.checkReachable() } throws ConnectException("no route")
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        coVerify(exactly = 0) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        assertEquals(1, reported.size)
     }
 
     @Test

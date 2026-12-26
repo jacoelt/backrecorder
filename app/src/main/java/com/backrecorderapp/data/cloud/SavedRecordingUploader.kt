@@ -28,7 +28,10 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -254,6 +257,8 @@ class SavedRecordingUploader @Inject constructor(
      */
     private class UploadRun(val file: File, val displayName: String) {
         val id: String = UUID.randomUUID().toString()
+
+        /** Set before the transfer, because one that fails may still have landed on Drive. */
         var transferStarted = false
     }
 
@@ -437,12 +442,20 @@ class SavedRecordingUploader @Inject constructor(
             val answer = withTimeoutOrNull(DRIVE_ANSWER_TIMEOUT_MS) { asked.await() }
                 ?: throw DriveUnreachableException()
             return answer.getOrElse { e ->
-                throw if (e is SocketTimeoutException) DriveUnreachableException(e) else e
+                throw if (neverAnswered(e)) DriveUnreachableException(e) else e
             }
         } finally {
             asked.cancel()
         }
     }
+
+    /**
+     * Named types rather than `IOException`, which an HTTP error - an answer - also is. The
+     * client surfaces only its last address's error, so a refusal can follow several timeouts.
+     */
+    private fun neverAnswered(e: Throwable): Boolean =
+        e is SocketTimeoutException || e is ConnectException ||
+            e is NoRouteToHostException || e is UnknownHostException
 
     /**
      * The in-app message goes up first and unconditionally, then the notification, wrapped so an
