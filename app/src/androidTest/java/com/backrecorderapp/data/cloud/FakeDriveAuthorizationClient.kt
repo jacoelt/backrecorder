@@ -3,6 +3,7 @@ package com.backrecorderapp.data.cloud
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.api.services.drive.DriveScopes
 import java.io.IOException
 import java.util.Collections
@@ -28,6 +29,8 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
     private val counter = AtomicInteger(0)
     private val issued = Collections.synchronizedList(mutableListOf<String>())
 
+    private val revoked = Collections.synchronizedList(mutableListOf<String?>())
+
     /** Scopes the grant reports. Narrow it to prove the manager refuses an insufficient grant. */
     @Volatile
     var grantedScopes: List<String> = listOf(DriveScopes.DRIVE_FILE)
@@ -51,6 +54,13 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
 
     fun issuedTokens(): List<String> = synchronized(issued) { issued.toList() }
 
+    /**
+     * Addresses whose grant was revoked, null where the request named none. Recorded rather than
+     * applied to [granted]: the manager revokes in the background, so withdrawing the grant here
+     * would race a test that calls [grantAccess] right after signing out.
+     */
+    fun revokedAccounts(): List<String?> = synchronized(revoked) { revoked.toList() }
+
     /** The token the manager is currently expected to be using. */
     fun currentToken(): String = checkNotNull(issuedTokens().lastOrNull()) {
         "No token has been issued yet — authorize() has not run since the last reset()"
@@ -59,6 +69,7 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
     fun reset() {
         counter.set(0)
         issued.clear()
+        revoked.clear()
         grantedScopes = listOf(DriveScopes.DRIVE_FILE)
         failure = null
         granted = false
@@ -79,6 +90,10 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
             null,
             null
         )
+    }
+
+    override suspend fun revokeAccess(request: RevokeAccessRequest) {
+        revoked += request.account?.name
     }
 
     override fun resultFromIntent(data: Intent): AuthorizationResult =

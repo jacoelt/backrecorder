@@ -7,6 +7,7 @@ import android.util.Log
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
 import io.mockk.coEvery
@@ -16,9 +17,11 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -399,6 +402,181 @@ class DriveAuthManagerTest {
         coVerify { preferences.setDriveAccount(null, null) }
     }
 
+    // --- Revoking the grant on an explicit disconnect ----------------------------------------
+    //
+    // Clearing only the local session left Google's grant in place, so the next connect was
+    // answered silently with the same account and the chooser never appeared again.
+
+    @Test
+    fun `signing out revokes the pinned account's Drive grant`() = runTest {
+        answersWith(grant())
+        val request = slot<RevokeAccessRequest>()
+        coEvery { client.revokeAccess(capture(request)) } returns Unit
+        val auth = newManager(
+            resolver = resolverFor(DriveAccountIdentity("acct-1", "a@x.com")),
+            pinnedAccountId = "acct-1",
+            pinnedEmail = "a@x.com"
+        )
+        auth.authorize()
+
+        auth.signOut()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { client.revokeAccess(any()) }
+        assertNotNull("the request must name the account", request.captured.account)
+        assertEquals(
+            listOf(DriveScopes.DRIVE_FILE),
+            request.captured.scopes.map { it.scopeUri }
+        )
+    }
+
+    @Test
+    fun `signing out revokes a grant whose account was never resolved`() = runTest {
+        answersWith(grant())
+        val request = slot<RevokeAccessRequest>()
+        coEvery { client.revokeAccess(capture(request)) } returns Unit
+        val auth = newManager()
+        auth.authorize()
+
+        auth.signOut()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { client.revokeAccess(any()) }
+        assertNull(request.captured.account)
+    }
+
+    @Test
+    fun `signing out revokes a pinned grant whose session was already lost`() = runTest {
+        answersWith(consentNeeded())
+        val request = slot<RevokeAccessRequest>()
+        coEvery { client.revokeAccess(capture(request)) } returns Unit
+        val auth = newManager(pinnedAccountId = "acct-1", pinnedEmail = "a@x.com")
+        auth.authorize()
+
+        auth.signOut()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { client.revokeAccess(any()) }
+        assertNotNull(request.captured.account)
+    }
+
+    @Test
+    fun `a sign-out whose caller goes away still completes`() = runTest {
+        // Opening Settings restores the session, which can hold the lock for tens of seconds;
+        // Disconnect then Back cancels the caller while it is still queued behind that.
+        answersWith(grant())
+        val auth = newManager()
+        auth.authorize()
+        val slowAnswer = CompletableDeferred<AuthorizationResult>()
+        coEvery { client.authorize(any()) } coAnswers { slowAnswer.await() }
+        launch { auth.authorize() }
+        runCurrent()
+
+        val disconnect = launch { auth.signOut() }
+        runCurrent()
+        disconnect.cancel()
+        slowAnswer.complete(grant())
+        advanceUntilIdle()
+
+        assertFalse(auth.isAuthorized.value)
+        coVerify { preferences.setDriveAccount(null, null) }
+        coVerify(exactly = 1) { client.revokeAccess(any()) }
+    }
+
+    @Test
+    fun `signing out does not wait for the revocation`() = runTest {
+        answersWith(grant())
+        coEvery { client.revokeAccess(any()) } coAnswers { awaitCancellation() }
+        val auth = newManager()
+        auth.authorize()
+        val before = testScheduler.currentTime
+
+        auth.signOut()
+
+        assertEquals(before, testScheduler.currentTime)
+        assertFalse(auth.isAuthorized.value)
+        coVerify { preferences.setDriveAccount(null, null) }
+    }
+
+    @Test
+    fun `a connect waits for the revocation still running`() = runTest {
+        // Asked too early, Play Services would answer from the grant about to disappear: the
+        // same account silently, on a token the revocation then kills.
+        answersWith(grant())
+        val auth = newManager()
+        auth.authorize()
+        var revoked = false
+        coEvery { client.revokeAccess(any()) } coAnswers {
+            delay(SLACK_MS)
+            revoked = true
+        }
+        auth.signOut()
+
+        coEvery { client.authorize(any()) } coAnswers {
+            assertTrue("asked before the grant was revoked", revoked)
+            consentNeeded()
+        }
+
+        assertTrue(auth.authorize() is DriveAuthManager.AuthorizationOutcome.ConsentRequired)
+    }
+
+    @Test
+    fun `a revocation that never answers does not block the next connect for good`() = runTest {
+        answersWith(grant())
+        coEvery { client.revokeAccess(any()) } coAnswers { awaitCancellation() }
+        val auth = newManager()
+        auth.authorize()
+        auth.signOut()
+
+        val outcome = async { auth.authorize() }
+        testScheduler.advanceTimeBy(PLAY_SERVICES_BUDGET_MS + SLACK_MS)
+        runCurrent()
+
+        assertTrue(outcome.isCompleted)
+        assertEquals(DriveAuthManager.AuthorizationOutcome.Authorized, outcome.await())
+    }
+
+    @Test
+    fun `a failed revocation still disconnects and leaves connecting possible`() = runTest {
+        answersWith(grant())
+        coEvery { client.revokeAccess(any()) } throws IOException("offline")
+        val auth = newManager()
+        auth.authorize()
+
+        auth.signOut()
+        advanceUntilIdle()
+
+        assertFalse(auth.isAuthorized.value)
+        assertEquals(DriveAuthManager.AuthorizationOutcome.Authorized, auth.authorize())
+    }
+
+    @Test
+    fun `a second sign-out has nothing left to revoke`() = runTest {
+        answersWith(grant())
+        val auth = newManager()
+        auth.authorize()
+
+        auth.signOut()
+        auth.signOut()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { client.revokeAccess(any()) }
+    }
+
+    @Test
+    fun `losing the session any other way never revokes the grant`() = runTest {
+        answersWith(grant())
+        val auth = newManager()
+        auth.authorize()
+
+        answersWith(consentNeeded())
+        auth.authorize()
+        auth.handleAuthorizationResult(null)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { client.revokeAccess(any()) }
+    }
+
     @Test
     fun `a connect after sign-out pins whichever account is chosen`() = runTest {
         // The pin is cleared on sign-out, so the next connect starts from nothing pinned and
@@ -668,6 +846,9 @@ class DriveAuthManagerTest {
 
         /** Mirrors `DriveAuthManager.LOOKUP_REUSE_WINDOW_MS`, which is private. */
         const val LOOKUP_REUSE_WINDOW_MS = 60_000L
+
+        /** Mirrors the manager's bound on a single Play Services call. */
+        const val PLAY_SERVICES_BUDGET_MS = 30_000L
 
         /** The assertion is about orders of magnitude, not an exact schedule. */
         const val SLACK_MS = 1_000L

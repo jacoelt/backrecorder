@@ -87,9 +87,9 @@ class AppPreferences @Inject constructor(
         .map { it[KEY_WAS_RECORDING_BEFORE_SHUTDOWN] ?: false }
 
     /**
-     * Set when the user explicitly disconnects Drive. The OAuth grant outlives sign-out, so
-     * without this a silent restoreSession() would reconnect the account on the next launch or
-     * the next visit to Settings.
+     * Set when the user explicitly disconnects Drive. The OAuth grant can outlive a
+     * disconnect (the revocation is best effort), so without this a silent restoreSession()
+     * would reconnect the account on the next launch or the next visit to Settings.
      */
     val driveDisconnected: Flow<Boolean> = context.dataStore.data
         .map { it[KEY_DRIVE_DISCONNECTED] ?: false }
