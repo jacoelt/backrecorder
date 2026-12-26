@@ -296,20 +296,28 @@ class MainViewModelWaveformTest {
 
     @Test
     fun `a rotation reads only the files it has not read yet (issue 178)`() = runTest {
+        val partial = floatArrayOf(0.9f)
+        val final = floatArrayOf(0.5f)
+        every { waveformRepository.loadAmplitudes(match { it.name == "open.bin" }) } returnsMany
+            listOf(partial, floatArrayOf(), final)
         val closed = open.copy(endTime = 121_000L, durationMs = 60_000L, isComplete = true)
         val next = segment("next", startTime = 121_000L, endTime = 0L, isComplete = false)
-        openScreen()
+        val viewModel = openScreen()
         advanceUntilIdle()
 
-        every { waveformRepository.loadAmplitudes(match { it.name == "open.bin" }) } returns floatArrayOf(0.5f)
-        segments.value = listOf(completed, closed, next)
-        advanceUntilIdle()
-        segments.value = listOf(completed, closed.copy(cloudUploaded = true), next)
-        advanceUntilIdle()
+        listOf(
+            listOf(completed, closed, next),
+            listOf(completed.copy(cloudUploaded = true), closed, next),
+            listOf(completed.copy(cloudUploaded = true), closed.copy(cloudUploaded = true), next)
+        ).forEach {
+            segments.value = it
+            advanceUntilIdle()
+        }
 
+        assertArrayEquals(floatArrayOf(0.1f, 0.2f, 0.5f, 0f), runs(viewModel.uiState.value.waveformData), 0f)
         verify(exactly = 1) { waveformRepository.loadAmplitudes(match { it.name == "done.bin" }) }
-        // Once while still open and once closed: an open segment's file is never final.
-        verify(exactly = 2) { waveformRepository.loadAmplitudes(match { it.name == "open.bin" }) }
+        // While open, closed but unreadable, and closed with its final file; the fourth emission reuses that one.
+        verify(exactly = 3) { waveformRepository.loadAmplitudes(match { it.name == "open.bin" }) }
     }
 
     @Test
