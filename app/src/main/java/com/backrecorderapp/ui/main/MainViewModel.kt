@@ -301,12 +301,12 @@ class MainViewModel @Inject constructor(
     }
 
     /**
-     * Files are read once per segment emission, not on every live tick: a full buffer is ~1440 of
+     * Files are read only on a segment emission, never on a live tick: a full buffer is ~1440 of
      * them, and the live waveform publishes five times a second. The first emission goes out
      * before its files are read, drawn as silence, so a reopened screen is usable meanwhile (#178).
      *
-     * Only a complete segment's non-empty file is kept for later emissions: an open segment's file
-     * is not written yet, or only partly.
+     * Only a complete segment's non-empty file is kept, and not read again: an open segment's file
+     * is not written yet, or only partly, and one that could not be read is tried again.
      */
     private fun segmentsWithWaveforms(): Flow<Pair<List<SegmentEntity>, List<FloatArray>>> = flow {
         var finalWaveforms = emptyMap<String, FloatArray>()
@@ -881,7 +881,10 @@ class MainViewModel @Inject constructor(
      * A selection that does not follow keeps its stored start.
      */
     private fun saveRange(state: MainUiState): Pair<Long, Long> {
-        if (!state.isRecording || state.selectionEndTime < state.bufferEndTime) {
+        // 0 is no selection yet, on a screen whose segments have not loaded: extending that to the
+        // clock would save the whole buffer.
+        val noSelection = state.selectionEndTime == 0L
+        if (noSelection || !state.isRecording || state.selectionEndTime < state.bufferEndTime) {
             return state.selectionStartTime to state.selectionEndTime
         }
         val now = System.currentTimeMillis()

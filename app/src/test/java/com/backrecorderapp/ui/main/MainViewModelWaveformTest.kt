@@ -354,6 +354,37 @@ class MainViewModelWaveformTest {
     }
 
     @Test
+    fun `a rotation never blanks a waveform already drawn (issue 178)`() = runTest {
+        val viewModel = openScreen()
+        advanceUntilIdle()
+        val frames = mutableListOf<FloatArray>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect { frames += it.waveformData }
+        }
+        val framesBefore = frames.size
+
+        segments.value = listOf(
+            completed,
+            open.copy(endTime = 121_000L, durationMs = 60_000L, isComplete = true),
+            segment("next", startTime = 121_000L, endTime = 0L, isComplete = false)
+        )
+        advanceUntilIdle()
+
+        assertTrue(frames.size > framesBefore)
+        assertTrue(frames.none { frame -> frame.all { it == 0f } })
+    }
+
+    @Test
+    fun `a picker answered before any segment has loaded does not save the whole buffer (issue 196)`() = runTest {
+        every { segmentManager.getAllSegments() } returns MutableSharedFlow()
+
+        buildViewModel().saveRecording(mockk(relaxed = true))
+        advanceUntilIdle()
+
+        assertEquals(0L to 0L, savedRanges.single())
+    }
+
+    @Test
     fun `the live waveform is not followed while the screen is stopped (issue 173)`() = runTest {
         val viewModel = buildViewModel()
         liveWaveform.publish("open", listOf(0.5f))
