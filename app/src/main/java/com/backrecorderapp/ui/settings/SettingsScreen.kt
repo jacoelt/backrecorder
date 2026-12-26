@@ -404,6 +404,7 @@ fun SettingsScreen(
                             DriveError.SIGN_IN_FAILED -> R.string.settings_drive_sign_in_failed
                             DriveError.ACCOUNT_MISMATCH ->
                                 R.string.settings_drive_account_mismatch
+                            DriveError.SETTING_NOT_SAVED -> R.string.settings_not_saved
                         }
                     )
                 )

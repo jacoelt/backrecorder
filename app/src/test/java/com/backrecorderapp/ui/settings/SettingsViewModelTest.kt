@@ -46,6 +46,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /**
  * Waits for a state satisfying [predicate] rather than for a fixed number of emissions, so a test
@@ -90,6 +91,7 @@ class SettingsViewModelTest {
 
         mockkStatic(Log::class)
         every { Log.w(any(), any<String>()) } returns 0
+        every { Log.w(any(), any<String>(), any()) } returns 0
         every { Log.e(any(), any<String>()) } returns 0
         every { Log.e(any(), any<String>(), any()) } returns 0
 
@@ -659,6 +661,88 @@ class SettingsViewModelTest {
         coVerify { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) }
         verify(exactly = 1) { cloudSyncManager.stopSync() }
         coVerify(exactly = 0) { driveAuthManager.authorize() }
+    }
+
+    @Test
+    fun `an unsaved off mode is reported and still stops sync`() = runTest {
+        coEvery { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) } throws IOException()
+
+        val viewModel = createViewModel()
+        viewModel.setCloudUploadMode(CloudUploadMode.OFF)
+        advanceUntilIdle()
+
+        assertEquals(DriveError.SETTING_NOT_SAVED, viewModel.driveError.value)
+        verify(exactly = 1) { cloudSyncManager.stopSync() }
+    }
+
+    @Test
+    fun `an unsaved upload mode is reported and still starts sync`() = runTest {
+        coEvery { appPreferences.setCloudUploadMode(CloudUploadMode.ALWAYS_ON) } throws IOException()
+        driveAuthorized.value = true
+
+        val viewModel = createViewModel()
+        viewModel.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
+        advanceUntilIdle()
+
+        assertEquals(DriveError.SETTING_NOT_SAVED, viewModel.driveError.value)
+        verify(exactly = 1) { cloudSyncManager.startSync() }
+    }
+
+    @Test
+    fun `an unsaved upload promotion on connect is reported and still starts sync`() = runTest {
+        coEvery { driveAuthManager.authorize() } returns
+            DriveAuthManager.AuthorizationOutcome.Authorized
+        coEvery { appPreferences.setCloudUploadMode(CloudUploadMode.WIFI_ONLY) } throws IOException()
+        cloudUploadMode.value = CloudUploadMode.OFF
+
+        val viewModel = createViewModel()
+        viewModel.connectDrive()
+        advanceUntilIdle()
+
+        assertEquals(DriveError.SETTING_NOT_SAVED, viewModel.driveError.value)
+        verify(exactly = 1) { cloudSyncManager.startSync() }
+    }
+
+    @Test
+    fun `an unsaved reconnect is reported and still restores sync`() = runTest {
+        coEvery { driveAuthManager.authorize() } returns
+            DriveAuthManager.AuthorizationOutcome.Authorized
+        coEvery { appPreferences.setDriveDisconnected(false) } throws IOException()
+
+        val viewModel = createViewModel()
+        viewModel.connectDrive()
+        advanceUntilIdle()
+
+        assertEquals(DriveError.SETTING_NOT_SAVED, viewModel.driveError.value)
+        verify(exactly = 1) { cloudSyncManager.onAuthorizationRestored() }
+        verify(exactly = 1) { cloudSyncManager.startSync() }
+    }
+
+    @Test
+    fun `an unsaved disconnect is reported and still signs out`() = runTest {
+        coEvery { appPreferences.setDriveDisconnected(true) } throws IOException()
+
+        val viewModel = createViewModel()
+        viewModel.disconnectDrive()
+        advanceUntilIdle()
+
+        assertEquals(DriveError.SETTING_NOT_SAVED, viewModel.driveError.value)
+        verify(exactly = 1) { cloudSyncManager.stopSync() }
+        coVerify(exactly = 1) { driveAuthManager.signOut() }
+        coVerify(exactly = 1) { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) }
+    }
+
+    @Test
+    fun `an unsaved off mode on disconnect is reported and still signs out`() = runTest {
+        coEvery { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) } throws IOException()
+
+        val viewModel = createViewModel()
+        viewModel.disconnectDrive()
+        advanceUntilIdle()
+
+        assertEquals(DriveError.SETTING_NOT_SAVED, viewModel.driveError.value)
+        verify(exactly = 1) { cloudSyncManager.stopSync() }
+        coVerify(exactly = 1) { driveAuthManager.signOut() }
     }
 
     @Test
