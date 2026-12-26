@@ -1,6 +1,8 @@
 package com.backrecorderapp.domain
 
+import android.media.MediaCodec
 import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.backrecorderapp.R
@@ -20,8 +22,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.UUID
 import javax.inject.Inject
+import kotlin.math.sqrt
 
 /**
  * Record, stop, record, save across the gap (#239): the saved file holds both sessions with the
@@ -56,6 +60,20 @@ class GapMarkerSaveTest {
 
         val expectedUs = durationUs(File(first.filePath)) + markerDurationUs() + durationUs(File(second.filePath))
         assertEquals(expectedUs.toDouble(), durationUs(saved).toDouble(), TOLERANCE_US.toDouble())
+
+        val tones = tonePitches(saved)
+        assertEquals("Expected session, fall, rise, session: $tones", 4, tones.size)
+        assertSweep(tones[1], fromHz = 880.0, toHz = 440.0)
+        assertSweep(tones[2], fromHz = 440.0, toHz = 880.0)
+    }
+
+    @Test
+    fun theMarkerFallsThenRisesInFull() {
+        val tones = tonePitches(markerFile())
+
+        assertEquals("Expected a fall and a rise: $tones", 2, tones.size)
+        assertSweep(tones[0], fromHz = 880.0, toHz = 440.0)
+        assertSweep(tones[1], fromHz = 440.0, toHz = 880.0)
     }
 
     @Test
@@ -120,12 +138,89 @@ class GapMarkerSaveTest {
         return segment
     }
 
-    private fun markerDurationUs(): Long {
+    private fun markerDurationUs(): Long = durationUs(markerFile())
+
+    private fun markerFile(): File {
         val file = File(appContext.cacheDir, "marker_probe.m4a").also { outputs += it }
         appContext.resources.openRawResource(R.raw.gap_marker).use { input ->
             file.outputStream().use { input.copyTo(it) }
         }
-        return durationUs(file)
+        return file
+    }
+
+    private fun assertSweep(pitches: List<Double>, fromHz: Double, toHz: Double) {
+        assertEquals("Start of $pitches", fromHz, pitches.first(), PITCH_TOLERANCE_HZ)
+        assertEquals("End of $pitches", toHz, pitches.last(), PITCH_TOLERANCE_HZ)
+    }
+
+    /** The pitch of each audible window of [file], grouped into the tones that silence separates. */
+    private fun tonePitches(file: File): List<List<Double>> {
+        val tones = mutableListOf<MutableList<Double>>()
+        var inTone = false
+        for (window in decode(file).asList().chunked(PITCH_WINDOW_SAMPLES)) {
+            val audible = sqrt(window.sumOf { it.toDouble() * it } / window.size) > TONE_RMS
+            if (audible) {
+                if (!inTone) tones += mutableListOf<Double>()
+                pitchHz(window)?.let { tones.last() += it }
+            }
+            inTone = audible
+        }
+        return tones
+    }
+
+    /** From the spacing of rising zero crossings. */
+    private fun pitchHz(window: List<Short>): Double? {
+        val crossings = (1 until window.size).filter { window[it - 1] < 0 && window[it] >= 0 }
+        if (crossings.size < 3) return null
+        val periodSamples = (crossings.last() - crossings.first()).toDouble() / (crossings.size - 1)
+        return FakeAudioRecorder.SAMPLE_RATE_HZ / periodSamples
+    }
+
+    private fun decode(file: File): ShortArray {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            extractor.setDataSource(file.absolutePath)
+            extractor.selectTrack(0)
+            val format = extractor.getTrackFormat(0)
+            val decoder = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+            codec = decoder
+            decoder.configure(format, null, null, 0)
+            decoder.start()
+
+            val pcm = mutableListOf<Short>()
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var idleSpins = 0
+            while (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM == 0) {
+                if (!inputDone) {
+                    val input = decoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                    if (input >= 0) {
+                        val size = extractor.readSampleData(decoder.getInputBuffer(input)!!, 0)
+                        inputDone = size < 0
+                        if (inputDone) {
+                            decoder.queueInputBuffer(input, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        } else {
+                            decoder.queueInputBuffer(input, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val output = decoder.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
+                if (output < 0) {
+                    check(++idleSpins < MAX_IDLE_SPINS) { "Decoder never signalled end-of-stream" }
+                    continue
+                }
+                idleSpins = 0
+                val samples = decoder.getOutputBuffer(output)!!.order(ByteOrder.nativeOrder()).asShortBuffer()
+                repeat(info.size / Short.SIZE_BYTES) { pcm += samples.get() }
+                decoder.releaseOutputBuffer(output, false)
+            }
+            return pcm.toShortArray()
+        } finally {
+            codec?.release()
+            extractor.release()
+        }
     }
 
     /** One past the last sample's timestamp, which is what concatenation offsets the next file by. */
@@ -152,5 +247,17 @@ class GapMarkerSaveTest {
 
         /** A join adds a millisecond and an AAC frame is 64 ms at 16 kHz. */
         const val TOLERANCE_US = 150_000L
+
+        /** 20 ms, over which the marker's pitch moves by about 45 Hz. */
+        const val PITCH_WINDOW_SAMPLES = 320
+
+        /** A sweep's first and last full windows sit up to a window and a half from its ends. */
+        const val PITCH_TOLERANCE_HZ = 80.0
+
+        /** Below the marker's 2300, to skip the fades, where encoder noise swamps the pitch. */
+        const val TONE_RMS = 1_500.0
+
+        const val CODEC_TIMEOUT_US = 10_000L
+        const val MAX_IDLE_SPINS = 500
     }
 }
