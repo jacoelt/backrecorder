@@ -78,8 +78,10 @@ import com.backrecorderapp.util.TimeUtils
 import com.backrecorderapp.util.findActivity
 import com.backrecorderapp.util.messageRes
 import com.backrecorderapp.util.runOnceWhileStarted
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val SCREEN_CONTENT_PADDING = 16.dp
 
@@ -186,9 +188,13 @@ fun MainScreen(
 
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            launch { viewModel.collectLiveWaveform() }
-            launch { viewModel.collectExpiryClock() }
-            viewModel.collectSaveOutcomes()
+            // Compose's test dispatcher resumes a collector on the sender's thread, and these are
+            // sent from background ones: the state written there raced the main thread's layout.
+            withContext(Dispatchers.Main.immediate) {
+                launch { viewModel.collectLiveWaveform() }
+                launch { viewModel.collectExpiryClock() }
+                viewModel.collectSaveOutcomes()
+            }
         }
     }
 

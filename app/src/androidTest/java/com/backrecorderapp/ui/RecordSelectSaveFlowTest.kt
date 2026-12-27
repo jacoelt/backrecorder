@@ -462,6 +462,9 @@ class RecordSelectSaveFlowTest {
         // a minute after it, or the two are separate sessions with a pause marker between them
         // (#239) and the drags below, aimed on a straight time axis, land somewhere else. So seed
         // only in the first part of a minute, waiting for the next one when it is too late.
+        // The long clip is encoded first: it takes seconds, which would come out of that minute.
+        val longClip = File(appContext.cacheDir, "seeded_long_clip.m4a")
+        writeShortSegment(longClip, FOLLOWED_START_FEED_MS)
         var now = System.currentTimeMillis()
         if (now % MINUTE_MS !in MIN_LIVE_SEGMENT_GAP_MS..MAX_SEEDING_OFFSET_MS) {
             Thread.sleep((MINUTE_MS - now % MINUTE_MS + MIN_LIVE_SEGMENT_GAP_MS + 500).mod(MINUTE_MS))
@@ -477,10 +480,12 @@ class RecordSelectSaveFlowTest {
                 val waveformFile = prepared.waveformFile
                 // The selection's first segment carries enough audio for its start to slide into
                 // (#197); every other one stays short to keep seeding fast.
-                writeShortSegment(
-                    audioFile,
-                    if (index * MINUTE_MS == SELECTION_START_OFFSET_MS) FOLLOWED_START_FEED_MS else HISTORY_FEED_MS
-                )
+                if (index * MINUTE_MS == SELECTION_START_OFFSET_MS) {
+                    longClip.copyTo(audioFile)
+                    longClip.delete()
+                } else {
+                    writeShortSegment(audioFile, HISTORY_FEED_MS)
+                }
                 waveformRepository.saveAmplitudes(waveformFile, List(WAVEFORM_SAMPLES) { 0.5f })
                 segmentDao.insert(
                     SegmentEntity(
@@ -775,8 +780,8 @@ class RecordSelectSaveFlowTest {
          */
         const val MIN_LIVE_SEGMENT_GAP_MS = 3_000L
 
-        /** Leaves the app 40 s to start recording before the history and the live audio part (#239). */
-        const val MAX_SEEDING_OFFSET_MS = 20_000L
+        /** Leaves the app 25 s to start recording before the history and the live audio part (#239). */
+        const val MAX_SEEDING_OFFSET_MS = 35_000L
         const val LABEL_TRUNCATION_SLACK_MS = 1_000L
 
         /** Mirrors `WaveformView`'s private zone geometry, so a press lands on a handle tab. */
