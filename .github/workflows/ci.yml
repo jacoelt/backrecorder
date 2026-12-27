@@ -202,7 +202,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.numShards=${{ env.SHARDS }} -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }}
+          script: bash .github/scripts/run-emulator-shard.sh ${{ matrix.shard }} ${{ env.SHARDS }} shard-results
 
       # Always: "Instrumented tests" reads these to prove that every test ran.
       - name: Upload results
@@ -210,7 +210,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: instrumented-results-${{ matrix.shard }}
-          path: app/build/outputs/androidTest-results/connected/**/TEST-*.xml
+          path: shard-results/**/TEST-*.xml
           if-no-files-found: warn
           retention-days: 14
 
@@ -218,13 +218,15 @@ jobs:
       # alone: the useful detail is in the per-test HTML report and the XML
       # results, both of which die with the runner.
       - name: Upload instrumented test report
-        if: ${{ failure() && steps.instrumented_tests.outcome == 'failure' }}
+        # Also after a test needed its second try, whose log is the only record of why.
+        if: ${{ always() && (steps.instrumented_tests.outcome == 'failure' || hashFiles('shard-results/second/**') != '') }}
         uses: actions/upload-artifact@v4
         with:
           name: instrumented-test-report-${{ matrix.shard }}
           path: |
             app/build/reports/androidTests/connected
             app/build/outputs/androidTest-results/connected
+            shard-results
           if-no-files-found: warn
           retention-days: 14
 
