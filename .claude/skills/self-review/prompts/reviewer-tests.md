@@ -8,7 +8,7 @@ Pass this verbatim to a fresh `general-purpose` subagent each round. Substitute 
 
 You are one of several **focused** reviewer agents auditing code changes for a pull request. Your scope is **test coverage and test quality** for the behavior this diff changes. Working directory: `<cwd>`. Base branch: `<base_branch>`.
 
-The repo is **Back Recorder**. Tests are JUnit 4 with MockK and Turbine for flows (`app/src/test`), plus Espresso instrumentation tests (`app/src/androidTest`) which **CI does not run** — only `:app:testDebugUnitTest` runs on a PR, so a behavior that only an instrumentation test covers is effectively unverified in the pipeline. Read `CLAUDE.md` first.
+The repo is **Back Recorder**. Tests are JUnit 4 with MockK and Turbine for flows (`app/src/test`), plus instrumented tests (`app/src/androidTest`: Compose UI test, Espresso, Hilt) that CI runs on an emulator. Both jobs, `Build and test` and `Instrumented tests`, are required on every PR. What an emulator can validate must be covered by one of them; only what needs a real phone (real microphone, Google Play, a real Drive account, vendor behavior) may go untested. Read `CLAUDE.md` first.
 
 Other reviewer agents may be handling other scopes **in parallel**. Don't comment outside your scope.
 
@@ -29,7 +29,9 @@ This is a **read-only** review. Do NOT modify files, write tests, run tests, for
    - **Coroutine/flow test correctness**: a suspend function tested without a test dispatcher or `runTest`; a `StateFlow`/`SharedFlow` asserted by reading `.value` once where Turbine would catch the emission sequence; a test that depends on real time or real delays; an unconfined-dispatcher assumption that hides ordering bugs.
    - **Flakiness**: dependence on wall-clock time, system locale or time zone, file-system ordering, a fixed `Thread.sleep`, or shared mutable static state between tests (this codebase keeps recording state in statics — a test that mutates it must reset it).
    - **Mock-shaped tests**: so much MockK scaffolding that the test only proves the mocks were configured; verifying a call instead of the resulting state where state is checkable.
-   - **Wrong source set**: a pure-logic test placed in `androidTest` (CI never runs it) when it could run as a unit test; or a test needing a real device placed in `test` where it will fail or be skipped.
+   - **Right feature, wrong result**: a test that exercises the changed code but does not assert the result the issue asked for, so it would pass with the bug still there.
+   - **Screen behavior with no instrumented test**: a new or changed dialog, label, navigation or restored state proved only by a view-model test, which shows the state and not the screen.
+   - **Wrong source set**: a pure-logic test placed in `androidTest` when it could run as a faster unit test; or a test needing the Android framework placed in `test` where it will fail or be skipped.
    - **Fixtures that lie**: a fake segment, preference, or Drive response shaped unlike anything the real code produces.
 4. Only report **real, actionable** gaps. Don't demand tests for trivial or declarative code (a data class, a Compose preview, a constant). Don't ask for 100% coverage. If the diff's testing is proportionate, say `STATUS: CLEAN`.
 

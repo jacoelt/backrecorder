@@ -27,9 +27,9 @@ One issue in, a build on the Play **internal** track out (or a merged PR, when t
 >
 > When you do stop, **stop properly**: go no further, say where the run got to, what is on the branch, what would unblock it, and leave the session in "Work". Never a half-stop that asks a question and carries on anyway, and never a stop disguised as a finished run.
 
-Repo: `jacoelt/backrecorder`, trunk `main`, Android app `com.backrecorderapp`. `CLAUDE.md` is the architecture contract. CI is `.github/workflows/ci.yml` (unit tests + minified release build on every PR); the release is `.github/workflows/release.yml` (`workflow_dispatch`, builds a signed AAB and uploads it to Play).
+Repo: `jacoelt/backrecorder`, trunk `main`, Android app `com.backrecorderapp`. `CLAUDE.md` is the architecture contract. CI is `.github/workflows/ci.yml` (on every PR: unit tests + minified release build in `Build and test`, and the emulator tests in `Instrumented tests`); the release is `.github/workflows/release.yml` (`workflow_dispatch`, builds a signed AAB and uploads it to Play).
 
-**Pipeline:** Step 0 guards · 1 read the issue (+ label this session) · 2 classify · 3 branch (+ 3b diagnose on the device when the cause is unknown) · 4 implement (+ failing test first from a debug report, + e2e when a sensitive flow is touched) · 5 local gate · 6 review loop · 7 version bump · 8 PR · 9 CI · 10 merge · 11 release · 12 close out (+ comment the manual test steps on the issue, move the session to Testing) · 13 report (+ the same walkthrough, then the four-line "test this" box).
+**Pipeline:** Step 0 guards · 1 read the issue (+ label this session) · 2 classify · 3 branch (+ 3b diagnose on the device when the cause is unknown) · 4 implement (+ failing test first from a debug report, + the issue's emulator tests) · 5 local gate · 6 review loop · 7 version bump · 8 PR · 9 CI · 10 merge · 11 release · 12 close out (+ comment the manual test steps on the issue, move the session to Testing) · 13 report (+ the same walkthrough, then the four-line "test this" box).
 
 **Flags**
 
@@ -98,10 +98,11 @@ Decide `SHIPS=true|false` from the paths the change will touch (reassess in Step
 
 | Change touches | `SHIPS` |
 | -------------- | ------- |
-| anything under `app/` (code, resources, manifest, ProGuard rules) | **true** |
+| anything under `app/` (code, resources, manifest, ProGuard rules), except the test-only paths below | **true** |
+| only `app/src/test/**` and `app/src/androidTest/**` | **false** — tests are not in the artifact |
 | `build.gradle.kts`, `settings.gradle.kts`, `gradle/**`, `gradlew*`, `gradle.properties`, `version.properties` | **true** — the build config is part of the artifact |
 | `.github/**`, `*.md` (including `CLAUDE.md`), `.claude/**`, `distribution/**`, `.gitignore`, `.gitattributes`, and nothing else | **false** |
-| a mix of the above | **true** |
+| any mix that includes a **true** row | **true** |
 
 `SHIPS=false` means the run ends after Step 10 (merge) and reports then — that is the whole of the CI/tooling/docs path. `--no-release` forces `SHIPS=false` behavior regardless.
 
@@ -192,7 +193,7 @@ Record in the report which branch this step took: diagnosed (with the report pat
 1. **Read before writing.** `CLAUDE.md` first, then the files the issue touches and two or three of their neighbours. The Key Concepts section encodes things that are not inferable from the code and expensive to get wrong — recording state lives in `RecordingService.isRunning`, not a preference; segment flushing goes through `RecordingFlusher`; every cloud-sync entry point passes `SubscriptionGate`; `GoogleSignIn` and `GoogleAccountCredential` do not exist in this codebase; recovery folders are siblings of `staging`, never inside it.
 2. **Build the smallest change that satisfies `INTENT`.** No speculative abstraction, no "while I'm here" refactor, no new dependency unless the issue requires one (and then via `gradle/libs.versions.toml`, never a hard-coded coordinate).
 3. **Write almost no comments.** The readers of this code are AI, and the code itself is the explanation — a comment restating what the line does is noise that goes stale and gets defended in review. Name things so the comment isn't needed: extract a function rather than head a block with a summary, name a boolean for what it means rather than annotate the condition, and let the test say what the behavior is. The **only** comments worth writing are the ones carrying something that isn't in the code at all: *why* this approach over the obvious one, a platform behavior or API quirk the code is working around, an ordering or locking requirement whose violation isn't visible locally, a deliberate deviation from how the rest of the codebase does it, or a link to the issue or doc behind a decision. `CLAUDE.md`'s Key Concepts are the pattern — every one of them is a reason, not a description. If a comment could be deleted without losing a fact, delete it. No section banners, no KDoc that restates the signature, no `// TODO` left behind (that's a follow-up issue), and no commented-out code.
-4. **Write tests with the code**, in `app/src/test` (JUnit 4 + MockK, Turbine for flows). A bug fix gets a regression test that fails without the fix. Remember CI runs **only** `:app:testDebugUnitTest` — an Espresso test in `androidTest` proves nothing in the pipeline.
+4. **Write tests with the code**, in `app/src/test` (JUnit 4 + MockK, Turbine for flows). A bug fix gets a regression test that fails without the fix. What the user sees or taps needs an **emulator test** in `app/src/androidTest` as well — Step 4b, on every issue that changes app behaviour.
 5. **Add to the release notes** when `SHIPS=true` and a user would notice the change: append a line to `distribution/whatsnew/whatsnew-en-US` in the same PR. Write it from the user's side — what they can now do or what no longer goes wrong — with no issue numbers and no internals. The file covers everything since the last production release, so **add to it, never replace** what earlier PRs wrote, and keep the whole file within Play's 500 characters (CI fails above that): when a new line does not fit, shorten or merge the existing lines rather than dropping a change. A purely internal change (a refactor, a log line, a test) adds nothing. Say in the report what you added, or that nothing was.
 6. **Update `CLAUDE.md`** when the change alters anything it documents. A stale architecture contract is a defect in this repo — and it is where reasoning too big for a comment belongs.
 7. **Never commit** `google-services.json`, `*.jks` / `*.keystore`, `local.properties`, or `.claude/.creds`.
@@ -213,17 +214,31 @@ When Step 3b produced a report, the order is **test first**, and not as a ritual
    4. **Change the technique.** Many of these mechanisms are about ordering and concurrency, and a straight-line test can't see them: drive the coroutine clock instead of waiting (`runTest`, `advanceTimeBy`), interleave deliberately rather than hoping, use Turbine to assert the *sequence* of emissions rather than the final value, fake the collaborator to fail or hang at the exact moment the report describes, and assert the call ordering rather than the result.
    5. **Reproduce the input exactly.** Use the real values from the report's evidence — the actual response code, the actual elapsed time, the actual file state — not representative ones. A 401 and a 403 are different code paths; so are a zero-length file and a missing one.
    6. **Ask the subagent.** It still has the logs. "Did the service die before or after the flush?", "what was the response body?", "was the grant generation the same across both calls?" — one answer often explains why the test can't see it. This is what Step 3b kept it alive for; use it rather than guessing twice more.
-   7. **Move up a harness.** If the mechanism is genuinely a platform behavior — a real `MediaRecorder`, actual service teardown, a permission dialog — a JVM unit test will never see it. Where the e2e harness exists (4b), write the reproduction there instead and let CI run it.
+   7. **Move up a harness.** If the mechanism is genuinely a platform behavior — a real `MediaRecorder`, actual service teardown, a permission dialog — a JVM unit test will never see it. Write the reproduction as an emulator test (4b) instead and let CI run it.
 
    Only when that ladder is genuinely exhausted does this become a stop — and then it's a real finding, not a shrug: say which rungs you tried and what each ruled out, name which of the two it looks like (the cause is wrong, or it's beyond any test this repo can run), quote the report's own stated confidence, and leave the attempted test on the branch so the next run starts further along. What you must never do is give up on the test and fix the code anyway: that puts you back at the guess the whole diagnosis existed to prevent.
 4. **Then fix, and watch the same test pass** — with the rest of the suite still green. The diff that goes to review is the test plus the smallest change that flips it.
 5. **Keep the test.** It's the regression test Step 4.4 asks for, and its name should say the behavior (`recordingSurvivesRotationAfterServiceRestart`), not the issue number. Reference the issue and the report in the commit body instead; `.claude/device-debug-reports/` is not committed.
 
-Where the mechanism genuinely can't be reached from a JVM unit test and the e2e harness exists, Step 4b's one focused instrumented test is the right home for the reproduction. Where neither can reach it, say so plainly in the report and make the manual walkthrough's first scenario the exact reproduction from the debug report.
+Where the mechanism genuinely can't be reached from a JVM unit test, an emulator test (Step 4b) is the right home for the reproduction. Where neither can reach it, say so plainly in the report and make the manual walkthrough's first scenario the exact reproduction from the debug report.
 
-### 4b — Sensitive flows and end-to-end coverage
+### 4b — Emulator tests for this issue
 
-Some of this app's flows can't be meaningfully proven by a unit test, and are the ones where a regression costs a user their recordings, their money, or their privacy. Treat a change as touching a **sensitive flow** when it affects any of:
+**Everything about this issue that an emulator can validate gets an automated test, in this PR.** The user's phone is only for what an emulator can't show, and `/testing-plan` holds every merged issue to that: a check it finds without a test comes back to this session as a request to add it.
+
+1. **List the checks.** From `INTENT`: each acceptance criterion, the wrong behaviour the issue reported, the edge cases your change handles, and one scenario for each sensitive flow it touches (list below). Write each as an action and the result the user should see.
+2. **Sort them.** *Phone only* is what the emulator lacks or CI replaces with a fake: the real microphone and how audio sounds, Google Play, a real Google account and Drive, vendor behaviour (MIUI kills, autostart, gestures), how a real finger drag behaves, the release build at run time, a real reboot or network, hours of running. Everything else is an emulator check. Split a check that is both.
+3. **Give every emulator check a named test that asserts that result.**
+   - Pure logic (a calculation, a state transition, a retry rule) → a unit test in `app/src/test`. It is faster and more precise, and it counts.
+   - Anything the user sees or taps (a dialog, a label, navigation, what survives a rotation or a restart), and anything needing the real Android framework (the service, Room, DataStore files, `MediaMuxer`) → an instrumented test in `app/src/androidTest`. A view-model test proves the state, not the screen.
+   - An existing test counts only if you read it and it asserts **this** result. Two bugs passed CI because a test covered the right feature and the wrong result: the pause tone was checked for length, not sound (#263), and no test put a handle on each side of a pause (#264).
+4. **Use the existing harness**: `CLAUDE.md`'s *Instrumented tests*, *Shared instrumented harness*, *Instrumented test isolation* and *Runtime permissions in tests* bullets are the rules, and the nearest existing class is the pattern. Extend that class when the scenario belongs there. Add a fake's missing hook if you need one; don't build a second harness.
+5. **Keep it small and stable.** One focused scenario per check, no variations for their own sake. `Instrumented tests` is a required check with no bypass, so a flaky test blocks every PR in the repo: wait on conditions (`awaitUntil`, `waitUntil`), never on a fixed sleep or real minutes.
+6. **Make sure each test can fail.** Break the behaviour, or remove the fix, and watch it fail where you can run it. Where you can't (no local emulator, Step 5), check by reading that the assertion could not hold without the change, and say in the report that the test has only run in CI.
+
+A change with no behaviour to test (docs, CI, a pure refactor that existing tests already cover) adds none: say so. A check an emulator could validate but whose test you could not write is **not** moved to the phone walkthrough to hide it: name it in the report as owed, with what blocked it.
+
+**Sensitive flows** are the ones where a regression costs a user their recordings, their money, or their privacy. A change touches one when it affects any of:
 
 - the **recording lifecycle** — start/stop/pause/resume, segment rotation, the flush handshake, crash-recovery restart;
 - **permissions** and the foreground service — `RECORD_AUDIO`, notifications, background survival, service type;
@@ -231,18 +246,7 @@ Some of this app's flows can't be meaningfully proven by a unit test, and are th
 - **Drive auth and sync** — grant, silent re-authorization, 401 refresh, account switch and `grantGeneration`, upload, the staging/recovery layout;
 - **user data** — Room migrations, preference defaults, file retention and the 24h buffer, anything that deletes.
 
-When the change touches one of these, check whether the end-to-end test framework from **issue #31** ("Automated test environment") actually exists yet:
-
-```bash
-gh issue view 31 --json state --jq .state
-```
-
-Closed is necessary but **not** sufficient — confirm the harness is really in the repo and wired to CI (a test source set or module the framework uses, its Gradle task, and a job or step in `.github/workflows/ci.yml` that runs it). Trust the repo over the issue state.
-
-- **Framework present** → add **one** focused e2e test for the flow this change touches, as part of this issue's work, and make sure CI runs it. Follow the harness's existing patterns; if adding it means editing `ci.yml`, keep that edit minimal and expect it to be the most conflict-prone file in the PR. One good scenario beats a suite — the triage agent will treat a sprawling test addition as diff growth, and rightly.
-- **Framework absent** (#31 still open, or closed with nothing wired up) → **do not build a test harness here**; that is #31's job, not this issue's. Instead, name in the final report the exact scenario that should be covered once #31 lands, in enough detail to be written from directly.
-
-Either way, say which branch was taken in the final report — including "no sensitive flow touched", so the absence is a stated finding rather than a silence.
+Put the result in the final report: each emulator check with its test, each phone-only check with its reason, and whether a sensitive flow was touched. Step 8 puts the same list in the PR body.
 
 ---
 
@@ -251,11 +255,14 @@ Either way, say which branch was taken in the final report — including "no sen
 ```bash
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleRelease
+./gradlew :app:assembleDebugAndroidTest     # when anything under app/ changed
 ```
 
-Both must pass before anything is pushed. `assembleRelease` is not optional: it's the only local check that exercises R8 and `proguard-rules.pro`, and a missing keep rule for the reflective Drive client surfaces there and nowhere else.
+All must pass before anything is pushed. `assembleRelease` is not optional: it's the only local check that exercises R8 and `proguard-rules.pro`, and a missing keep rule for the reflective Drive client surfaces there and nowhere else. `assembleDebugAndroidTest` only compiles the emulator tests, which saves a CI round on a typo.
 
-On failure, fix and re-run. If three attempts don't get both green, **stop** and report the failure with the Gradle output — a hands-off run does not push a branch it can't build.
+**Run the emulator tests locally only on an emulator, never on the user's phone.** `connectedDebugAndroidTest` runs on **every** connected device, replaces the installed app and clears its data between tests, so on a phone it erases the user's recordings. If `adb devices` shows an `emulator-…` entry, run just the new classes with `ANDROID_SERIAL` set to it (`-Pandroid.testInstrumentationRunnerArguments.class=<fully qualified class>`). With no emulator, don't set one up: CI's `Instrumented tests` job is the run that counts.
+
+On failure, fix and re-run. If three attempts don't get them all green, **stop** and report the failure with the Gradle output — a hands-off run does not push a branch it can't build.
 
 Then recheck `SHIPS` against the real diff (`git diff --name-only origin/main...HEAD`) and correct the Step 2b call if the implementation went somewhere the prediction didn't.
 
@@ -330,7 +337,7 @@ git push -u origin HEAD:"<branch>"
 gh pr create --base main --title "<type>(<scope>): <subject>" --body "<body>"
 ```
 
-The body says, in this order: what the change does and why (from `INTENT`), `Closes #<N>` on its own line (so the merge closes the issue), what was tested locally, the review-loop outcome (rounds run, fixes applied, anything triage skipped that the user might want to know), and — when `SHIPS=true` — the version bump and that this is headed for the internal track. End it with the PR attribution line this session is instructed to use.
+The body says, in this order: what the change does and why (from `INTENT`), `Closes #<N>` on its own line (so the merge closes the issue), a `## Tests` section (what ran locally, then Step 4b's list: each emulator check → the class and name of its test, and each phone-only check → why, which is what `/testing-plan` reads later), the review-loop outcome (rounds run, fixes applied, anything triage skipped that the user might want to know), and — when `SHIPS=true` — the version bump and that this is headed for the internal track. End it with the PR attribution line this session is instructed to use.
 
 Not a draft: this PR is going to be merged by this run.
 
@@ -338,7 +345,7 @@ Not a draft: this PR is going to be merged by this run.
 
 ## Step 9 — CI
 
-Poll the rollup until it's conclusive (15 s interval, 15 min cap — `ci.yml` runs unit tests *and* a minified release build):
+Poll the rollup until it's conclusive (30 s interval, 50 min cap — `Instrumented tests` usually takes 10 to 15 minutes and is allowed 45):
 
 ```bash
 gh pr checks "$PR_NUMBER" --json name,state,bucket,link
@@ -347,17 +354,17 @@ gh pr checks "$PR_NUMBER" --json name,state,bucket,link
 Branch on the result:
 
 - **All `pass` / `skipping`** → Step 10.
-- **Any `fail` / `cancel`** → read the failing log (`gh run view "$RUN_ID" --log-failed | tail -80`; `references/` in the self-review skill lists this repo's known failure signatures — lost `gradlew` exec bit, R8 missing-class, KSP/Hilt graph errors, non-semver `VERSION_NAME`). Fix the **cause**, re-run the Step 5 local gate, commit, push, and poll again. **Three** such attempts, then stop and report.
+- **Any `fail` / `cancel`** → read the failing log (`gh run view "$RUN_ID" --log-failed | tail -80`; `references/` in the self-review skill lists this repo's known failure signatures — lost `gradlew` exec bit, R8 missing-class, KSP/Hilt graph errors, non-semver `VERSION_NAME`). Fix the **cause**, re-run the Step 5 local gate, commit, push, and poll again. **Three** such attempts, then stop and report. For a red `Instrumented tests`, the `instrumented-test-report` artifact holds the failing test's trace. A new test that fails only sometimes is a defect in that test: make it deterministic, never re-run the job until it passes, and never `@Ignore` it.
 - **Still `pending` at the cap** → stop and report; don't merge on an unfinished pipeline.
-- **Zero checks reported** → **stop.** This is not a pass, and since the `main: PR + green CI` ruleset requires a green `Build and test`, it is also an unmergeable state (Step 10). Diagnose before reporting: if `.github/workflows/ci.yml` is missing from `main` (`git ls-tree origin/main .github/workflows/`), that is the cause — a branch cut from such a `main` gets no checks at all, the required context never reports, and no PR can merge by any normal route until the workflow lands (issue #30). Say exactly that, and that the Step 5 local gate is the only verification the change received. If `ci.yml` *is* on `main` and no run was created, something is wrong with the pipeline — say so and stop.
+- **Zero checks reported** → **stop.** This is not a pass, and since the `main: PR + green CI` ruleset requires a green `Build and test` and `Instrumented tests`, it is also an unmergeable state (Step 10). Diagnose before reporting: if `.github/workflows/ci.yml` is missing from `main` (`git ls-tree origin/main .github/workflows/`), that is the cause — a branch cut from such a `main` gets no checks at all, the required context never reports, and no PR can merge by any normal route until the workflow lands (issue #30). Say exactly that, and that the Step 5 local gate is the only verification the change received. If `ci.yml` *is* on `main` and no run was created, something is wrong with the pipeline — say so and stop.
 
 ---
 
 ## Step 10 — Merge
 
-`main` is protected by an active repository **ruleset** — `main: PR + green CI`, with **no bypass actors**. It requires a pull request with **0 approving reviews** (so nothing waits on a human) and a green required status check named **`Build and test`** — the job in `.github/workflows/ci.yml`. Merge, squash and rebase are all permitted.
+`main` is protected by an active repository **ruleset** — `main: PR + green CI`, with **no bypass actors**. It requires a pull request with **0 approving reviews** (so nothing waits on a human) and two green required status checks, **`Build and test`** and **`Instrumented tests`** — the jobs in `.github/workflows/ci.yml`. Merge, squash and rebase are all permitted.
 
-Preconditions, all of them: `Build and test` green, review loop `CLEAN`, PR not a draft, mergeable without conflict (`gh pr view --json mergeable,mergeStateStatus`). `mergeStateStatus: BLOCKED` with `mergeable: MERGEABLE` means the ruleset is unsatisfied, not that the branch conflicts — read the checks before concluding anything. Conflict → rebase via the `rebase` skill (`skill: "rebase"`, args `"--auto"`), push, re-run Step 9.
+Preconditions, all of them: `Build and test` and `Instrumented tests` green, review loop `CLEAN`, PR not a draft, mergeable without conflict (`gh pr view --json mergeable,mergeStateStatus`). `mergeStateStatus: BLOCKED` with `mergeable: MERGEABLE` means the ruleset is unsatisfied, not that the branch conflicts — read the checks before concluding anything. Conflict → rebase via the `rebase` skill (`skill: "rebase"`, args `"--auto"`), push, re-run Step 9.
 
 ```bash
 gh pr merge "$PR_NUMBER" --squash
@@ -414,7 +421,7 @@ The build lands on the internal track as a **completed** release, which means te
 
 1. **Issue closed?** The `Closes #<N>` line closes it on merge — verify (`gh issue view <N> --json state`) and close it explicitly if it didn't take.
 2. **Comment on the issue** with what shipped: the PR link, the merge commit, and — when `SHIPS=true` — the version name and code now on the internal track, or the fact that the release stopped and why.
-3. **Comment the manual testing steps on the issue.** The issue is closed by now, and that is exactly why this comment matters: the closed ticket is where anyone looking at this change later starts, and nothing in the pipeline ever ran the app. **On every completed run, post a second comment on the issue containing the full manual test walkthrough** — the same one Step 13 prints, built the same way and to the same rules, not a summary of it and not a link to the terminal output a reader doesn't have.
+3. **Comment the manual testing steps on the issue.** The issue is closed by now, and that is exactly why this comment matters: the closed ticket is where anyone looking at this change later starts, and nothing in the pipeline ever ran the app on a real phone. **On every completed run, post a second comment on the issue containing the full manual test walkthrough** — the same one Step 13 prints, built the same way and to the same rules, not a summary of it and not a link to the terminal output a reader doesn't have.
 
    ```bash
    gh issue comment <N> --body-file <path>
@@ -473,7 +480,7 @@ Branch:    <branch>  →  PR #<pr> (<squash sha>)
 Review:    <rounds> round(s) <(threshold <N> passed — lenient bar from round <N+1>)>, <applied> fix(es) applied, <skipped> skipped by triage
 CI:        <all green | green after <n> fix(es) | not run — ci.yml not on main yet>
 Diagnosis: <debug report <path> — <cause in one line> | not needed — cause named in the issue | not reproducible on device>
-E2E:       <added <test name> | owed once #31 lands — <scenario> | n/a — no sensitive flow touched>
+Emulator:  <n> check(s) covered — <tests added or already there> · <owed: <check> — <what blocked it> | none owed> | n/a — no behaviour changed>
 Version:   <old> → <new> (versionCode <code>)        # SHIPS=true only
 Notes:     <added "<line>" to whatsnew-en-US | none — not user-facing>   # SHIPS=true only
 Release:   <run url> — <conclusion>                   # SHIPS=true only
@@ -485,8 +492,8 @@ Data safety: <submitted — <run url> (HTTP 204); now send it for review in the 
 
 Then, in prose, state plainly:
 
-- **What was not verified.** Always. CI proves the thing compiles, is minified cleanly, and passes unit tests; it does not prove the app records audio, that the Drive sync works against a real account, or that the UI does what the issue wanted. Nothing in this pipeline runs the app on a device. Say so — especially when a build has just gone to testers.
-- **Which branch Step 4b took** — the e2e test added, the scenario owed once #31 lands, or that no sensitive flow was touched.
+- **What was not verified.** Always. CI proves the thing compiles, is minified cleanly, and passes the unit and emulator tests; those run a debug build with a fake microphone, a fake Google Play and a fake Drive. It does not prove the app records real audio, that Drive sync works against a real account, or that the release build behaves on a real phone. Nothing in this pipeline runs the app on a physical device. Say so — especially when a build has just gone to testers.
+- **Step 4b's list** — each emulator check and its test, anything owed, each phone-only check and why, and whether a sensitive flow was touched.
 - Anything triage skipped that the user might disagree with, and anything the reviewers flagged as pre-existing.
 - Where the run stopped, if it stopped, and the single next action that would unblock it.
 - **Whether the store listing needs a new screenshot.** When the change visibly alters a screen shown in the Play listing (`fastlane/SCREENSHOTS.md` lists them), say so and name the screen file(s). **Never capture or commit a screenshot from `/work`**: the image goes in a separate PR, made once the feature has been tried on the internal track, so a merged image never runs ahead of a tested feature. A production release publishes whatever images are on `main`.
@@ -494,7 +501,7 @@ Then, in prose, state plainly:
 
 ### The manual test walkthrough
 
-Then print a **walkthrough of what to test by hand**, always, and make it detailed enough to follow without reading the diff. This is not a formality: nothing in the pipeline runs the app, so this list is the entire verification story for the change. It is what the move to "Testing" (Step 12) is announcing.
+Then print a **walkthrough of what to test by hand**, always, and make it detailed enough to follow without reading the diff. This is not a formality: nothing in the pipeline runs the app on a real phone, so this list is the only check of what the emulator tests cannot show. It is what the move to "Testing" (Step 12) is announcing.
 
 This is the **same walkthrough** that Step 12.3 posted on the closed issue — build it once, print it here in the terminal shape below and post it there in the markdown shape. The two must not diverge: if a scenario is worth telling the user, it is worth leaving on the ticket for whoever tests the internal build next week.
 
@@ -567,8 +574,9 @@ Rules, all of them about keeping it short enough to be read:
 - **Never bypass the `main` ruleset** — no `--admin` merge, no change to the ruleset itself, no direct push to `main`, no auto-merge left running after the run ends. A required check that cannot go green is a stop, not an obstacle.
 - **One commit per PR on `main`, always.** Merge with `--squash` and nothing else, so every change on `main` reverts as a single `git revert <sha>` (Step 10).
 - **Never commit a secret**, and never add one to a workflow. The sensitive-file list in `CLAUDE.md` is absolute.
-- **Never build the e2e harness here.** Step 4b adds at most one test to a framework that already exists; standing up the framework is issue #31's work, and doing it inside another issue's PR is scope creep of the worst kind.
-- **The manual walkthrough is mandatory on every completed run**, in both places — printed in the report (Step 13) and commented on the closed issue (Step 12.3) — because nothing in this pipeline runs the app. Never replace it with "test the change", and never let the ticket get the short version.
+- **What an emulator can validate is tested in the same PR** (4b), with the harness that already exists. Don't build a second harness, and never leave such a check to the user's phone.
+- **Never run instrumented tests on a physical phone** (5). They erase the app's data on it.
+- **The manual walkthrough is mandatory on every completed run**, in both places — printed in the report (Step 13) and commented on the closed issue (Step 12.3) — because nothing in this pipeline runs the app on a real phone. Never replace it with "test the change", and never let the ticket get the short version.
 - **One issue, one branch, one PR.** If the work turns out to need a second change, finish or stop this one and say so — don't fan out.
 - **Never re-dispatch a failed release**, never dispatch from anything but `main`, never touch `VERSION_CODE_BASE` except to resolve a duplicate-code failure, and never promote beyond `internal`. Alpha, beta and production are not this skill's business.
 - **Nothing in the Play Console by hand.** The release path is the workflow; if the workflow can't do it, the run stops and the user decides.
