@@ -13,7 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Per commit on main: a shared group keeps only the newest waiting run, so a second merge
+  # used to cancel the first one's run, and release.yml needs a completed run for its commit.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   # Superseded PR pushes are worth cancelling; a push to main is not. Cancelling
   # the latter would leave a commit on main with no completed run — the very gap
   # this workflow exists to close.
@@ -81,19 +83,56 @@ jobs:
       - name: Minified release build
         run: ./gradlew :app:assembleRelease --no-daemon
 
-  instrumented:
-    # This name is the status-check context, exactly as for "Build and test"
-    # above: renaming this job renames the check GitHub reports, so any branch
-    # protection that comes to require it would silently stop seeing it. Issue
-    # #43 is what makes this check required on main; until then it reports but
-    # gates nothing. Change the ruleset and this line together, or not at all.
-    name: Instrumented tests
+  # Documentation, skills and store texts are not in the APK, so a PR touching only those
+  # skips the emulators. Anything not listed here runs them, so a new path is safe by default.
+  # A push to main always runs them: release.yml relies on that run.
+  changes:
+    name: Detect changes
     runs-on: ubuntu-latest
+    outputs:
+      emulator: ${{ steps.diff.outputs.emulator }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # On a pull request HEAD is the merge commit, and its first parent is the base.
+          fetch-depth: 2
+
+      - name: Decide whether the emulator tests are needed
+        id: diff
+        run: |
+          set -euo pipefail
+          EMULATOR=true
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            CHANGED=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$CHANGED"
+            if ! grep -qvE '^(\.claude|distribution|fastlane|privacy)/|^[^/]+\.md$' <<< "$CHANGED"; then
+              EMULATOR=false
+            fi
+          fi
+          echo "Emulator tests needed: $EMULATOR"
+          echo "emulator=$EMULATOR" >> "$GITHUB_OUTPUT"
+
+  # The suite split over parallel emulators. AndroidX assigns each test to one shard by a hash
+  # of its name, so a new test needs nothing here. To change the number of shards, change the
+  # list and `SHARDS` together: a mismatch leaves tests unrun, which "Instrumented tests" fails on.
+  emulator:
+    name: Emulator shard ${{ matrix.shard }}
+    needs: changes
+    if: needs.changes.outputs.emulator == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      # One failing shard must not hide what the others would have found.
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      SHARDS: 3
     # Every failure mode here is fast except a hang in adb or Gradle after the
     # emulator is up, which the action does not cap. Without this the job would
     # fall back to GitHub's 6-hour default, and a push to main is not cancelled
     # by the concurrency group above, so nothing would reclaim the runner.
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -163,7 +202,17 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon
+          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.numShards=${{ env.SHARDS }} -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }}
+
+      # Always: "Instrumented tests" reads these to prove that every test ran.
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-results-${{ matrix.shard }}
+          path: app/build/outputs/androidTest-results/connected/**/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 14
 
       # An emulator failure is near-impossible to diagnose from the step log
       # alone: the useful detail is in the per-test HTML report and the XML
@@ -172,9 +221,55 @@ jobs:
         if: ${{ failure() && steps.instrumented_tests.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: instrumented-test-report
+          name: instrumented-test-report-${{ matrix.shard }}
           path: |
             app/build/reports/androidTests/connected
             app/build/outputs/androidTest-results/connected
           if-no-files-found: warn
           retention-days: 14
+
+  instrumented:
+    # This name is the status-check context, exactly as for "Build and test" above: the
+    # `main: PR + green CI` ruleset requires it. The shards are not required themselves, so
+    # their number can change without touching the ruleset.
+    name: Instrumented tests
+    needs: [changes, emulator]
+    # Without always(), a failed shard would skip this job, and GitHub counts a skipped
+    # required check as passed.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the shards
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.emulator }}
+          SHARDS: ${{ needs.emulator.result }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANGES" != "success" ]; then
+            echo "::error::Could not tell whether the emulator tests are needed ($CHANGES)."
+            exit 1
+          fi
+          if [ "$NEEDED" = "false" ]; then
+            echo "Nothing in this pull request reaches the app; emulator tests not needed." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error::At least one emulator shard did not pass ($SHARDS)."
+            exit 1
+          fi
+
+      - name: Checkout
+        if: needs.changes.outputs.emulator == 'true'
+        uses: actions/checkout@v4
+
+      - name: Download results
+        if: needs.changes.outputs.emulator == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: instrumented-results-*
+          path: results
+
+      - name: Check that every test ran
+        if: needs.changes.outputs.emulator == 'true'
+        run: python3 .github/scripts/check-instrumented-results.py app/src/androidTest results
