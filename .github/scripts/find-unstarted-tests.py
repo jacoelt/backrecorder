@@ -34,6 +34,9 @@ for log in sorted(output.rglob("logcat-*.txt")):
     if not match or (match["class"], match["name"]) in reported:
         continue
     lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    # A class JUnit rejected is only ever listed; it is broken, not unstarted.
+    if match["name"] == "initializationError":
+        sys.exit(1)
     events = [event.groups() for event in map(EVENT.match, lines) if event]
     if [kind for _, kind in events] != ["started", "finished"]:
         sys.exit(1)
