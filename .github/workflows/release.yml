@@ -24,7 +24,49 @@ on:
           - inProgress
 
 jobs:
+  # Nothing reaches Play unless CI passed on this exact commit, with every emulator test run.
+  # /work dispatches a release right after its merge, so this waits for that commit's CI run.
+  tested:
+    name: Check that CI passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for this commit's CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          MISSING=0
+          while true; do
+            RUN=$(gh run list --workflow ci.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 \
+              --json status,conclusion,url --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"' || echo "unknown")
+            read -r STATUS CONCLUSION URL <<< "$RUN" || true
+            case "$STATUS" in
+              completed)
+                if [ "$CONCLUSION" = "success" ]; then
+                  echo "- Tests: [passed]($URL)" >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+                echo "::error::CI did not pass on $GITHUB_SHA ($CONCLUSION): $URL. Fix it, or re-run its failed jobs, then release again."
+                exit 1
+                ;;
+              "")
+                MISSING=$((MISSING + 1))
+                if [ "$MISSING" -ge 10 ]; then
+                  echo "::error::No CI run on main for $GITHUB_SHA. Only a commit pushed to main can be released."
+                  exit 1
+                fi
+                ;;
+            esac
+            echo "CI on $GITHUB_SHA: ${STATUS:-no run yet}"
+            sleep 30
+          done
+
   release:
+    needs: tested
     runs-on: ubuntu-latest
     outputs:
       version-code: ${{ steps.version.outputs.code }}

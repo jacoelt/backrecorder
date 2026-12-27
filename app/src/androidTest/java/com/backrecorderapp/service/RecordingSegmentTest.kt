@@ -227,7 +227,7 @@ class RecordingSegmentTest {
 
     /** The open minute has no waveform file, so the screen draws it from what this publishes (#173). */
     @Test
-    fun theOpenSegmentsAmplitudesArePublishedAsTheyAreCaptured() = runBlocking {
+    fun theOpenSegmentsAmplitudesArePublishedAsTheyAreCaptured(): Unit = runBlocking {
         scenario = ActivityScenario.launch(MainActivity::class.java)
 
         RecordingService.start(appContext)
