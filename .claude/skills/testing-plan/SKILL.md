@@ -4,14 +4,17 @@ description: >-
   Build one device testing plan that covers every active session in the Code-tab sidebar's "Testing"
   section (merged work not yet checked on a real phone), then walk the user through it on their phone
   one step at a time over wireless ADB, with a background agent reading logcat for each step, and end
-  with a pass/fail report per session. Reads each session's GitHub issue and merged PR, works out the
+  with a pass/fail report per session. The plan holds only what an emulator cannot validate; what an
+  emulator can validate is checked against the automated tests CI runs, and any check with no test is
+  reported as a gap, which it offers to send to the session that made the change. Reads each session's
+  GitHub issue and merged PR, works out the
   preconditions (plan, Drive, consent, recording state, build), groups steps so each device state is
   set up once and one step can verify several sessions, and shows the plan for approval before
-  anything touches the phone. Read-only: it never moves, archives or edits sessions, never edits code,
-  and never files issues without asking. Use when the user says "/testing-plan", "plan the testing
-  for the Testing section", "walk me through testing what's in Testing", or "/testing-plan --plan-only"
-  to write the plan without running it. Do NOT use to diagnose a failure (that is /device-debug) or to
-  fix one (that is /work).
+  anything touches the phone. It never moves, archives or renames sessions, never edits code, and
+  never messages a session or files an issue without asking. Use when the user says "/testing-plan",
+  "plan the testing for the Testing section", "walk me through testing what's in Testing", or
+  "/testing-plan --plan-only" to write the plan without running it. Do NOT use to diagnose a failure
+  (that is /device-debug) or to fix one (that is /work).
 argument-hint: "[--plan-only]  (e.g. /testing-plan  ·  /testing-plan --plan-only)"
 ---
 
@@ -26,8 +29,9 @@ the user.
 Repo: `jacoelt/backrecorder`. App id `com.backrecorderapp`. `CLAUDE.md` holds a bullet per shipped
 issue (`(#NNN)`) stating what the change guarantees — it is the best source for what to check.
 
-**Pipeline:** 0 guards · 1 collect the sessions · 2 build a test card per session · 3 design the plan ·
-4 approval · 5 connect and arm · 6 walk through · 7 report.
+**Pipeline:** 0 guards · 1 collect the sessions · 2 build a test card per session · 2b sort the checks
+and verify emulator coverage · 3 design the plan · 4 approval · 5 connect and arm · 6 walk through ·
+7 report.
 
 `--plan-only` stops after Step 4 with the plan saved.
 
@@ -35,14 +39,20 @@ issue (`(#NNN)`) stating what the change guarantees — it is the best source fo
 
 ## Hard rules
 
-- **Read-only on sessions.** Never move, archive, rename, pin or message a session. Which sessions
-  leave Testing is the user's call; the report tells them which passed.
+- **The phone is only for what an emulator cannot validate.** A check an emulator can validate never
+  becomes a step, not even when no test covers it yet: that is a coverage gap, reported as one
+  (Step 2b). Do not put it back in the plan to be safe.
+- **No coverage claim without a named test.** An emulator check counts as covered only when a specific
+  test asserts the same result and CI ran it green. "There are tests for this feature" is not coverage.
+- **Read-only on sessions, with one exception.** Never move, archive, rename or pin a session. Which
+  sessions leave Testing is the user's call; the report tells them which passed. The exception: after
+  the user's yes, message a session to ask it to add its own missing test (Step 4b).
 - **Read-only on code.** No edits under `app/`, no commits, no branches. The only files this skill
   writes are the plan and the report (Step 3, Step 7).
 - **No fixing, no diagnosing in depth.** A failure is recorded with its evidence and handed on: offer
   `/device-debug <issue>` for the cause. Do not start investigating inside this run.
-- **Nothing outward-facing without a yes.** Filing a GitHub issue for a failure is offered, never
-  done unasked.
+- **Nothing outward-facing without a yes.** Messaging a session about a gap, and filing a GitHub issue,
+  are offered, never done unasked.
 - **Never tap for the user** during the walk-through (`adb shell input` is off-limits): the gesture
   path is part of what is being tested. `adb` commands that *set up or observe* are fine and often
   needed — `setprop`, `dumpsys`, `am force-stop`, `am crash`, `screencap`, `logcat`.
@@ -59,7 +69,9 @@ the turn with `wrap_up` carrying `blocked: true`. Keep the task list current wit
 
 1. **Sidebar tools.** Load `mcp__ccd_session_mgmt__list_sessions` (and `mcp__ccd_sidebar__list_sections`)
    with `ToolSearch` if they are deferred. If the app window is not open, they fail: stop and say so.
-2. **`gh`** must be authenticated (`gh auth status`). It reads the issues and PRs.
+2. **`gh`** must be authenticated (`gh auth status`). It reads the issues, the PRs and the CI runs.
+   Then `git fetch origin main`: the local checkout is often behind, so Step 2b reads code and tests
+   from `origin/main`, never from the working tree.
 3. **`adb`** (skip with `--plan-only`): not on `PATH` here. Resolve it as `/device-debug` Step 0 does:
    `ADB="D:/Development/Android/Sdk/platform-tools/adb.exe"`, else `$LOCALAPPDATA/Android/Sdk/platform-tools/`.
 4. **Run folder.** Everything temporary (logcat, slices, screenshots) goes in the session scratchpad,
@@ -118,12 +130,15 @@ It returns exactly this card, nothing else:
   theme (light / dark), vendor or API level if it matters.
 - **Checks:** numbered. Each one: a physical action named by its on-screen label → what the user
   should see. Include the regression the issue reported (the old wrong behaviour must be gone) and
-  the edge cases the CLAUDE.md bullet calls out, when a phone can reach them.
+  the edge cases the CLAUDE.md bullet calls out, when a phone or an emulator can reach them. End each
+  with **[phone: <reason>]**, **[emulator]** or **[console]**, using the Step 2b table.
 - **Log signals:** tag and the line or pattern that proves a check when the screen cannot (e.g. a
   `PlayBilling` response code, an `FA` event with its params, a `RecordingService` rotation). Say
   "none" when the screen is enough.
-- **Not device-testable:** what only CI, a unit test or a console can show, and why. Empty if none.
+- **Not testable:** what neither a phone, an emulator nor a console can show, and why. Empty if none.
 ```
+
+Paste the Step 2b table into each subagent's brief: it has no other way to know it.
 
 What to watch in the cards before using them:
 
@@ -144,9 +159,64 @@ What to watch in the cards before using them:
 
 ---
 
+## Step 2b — Sort the checks and verify emulator coverage
+
+### Sort
+
+Give every check of every card exactly one place:
+
+| Place | What belongs there |
+|-------|--------------------|
+| **phone** | The result depends on something the emulator lacks or CI replaces with a fake: the real microphone and how audio sounds; Google Play (plans, prices, purchase sheet, updating an existing install); a real Google account, its consent screen and real Drive; vendor behaviour (MIUI kills, autostart, gestures); how a real finger drag or edge swipe behaves; the installed release build at run time; a real reboot, a real network or firewall, hours of running |
+| **emulator** | Everything else the app does: screens, labels, navigation, rotation, stored settings, selection and pause logic, entitlement gates, error messages, damaged or unwritable files, retries and timeouts against a fake |
+| **console** | A web page or console: Play Console, Firebase, the live privacy policy, Drive's web UI |
+
+- **Split a mixed check.** "Tap Disconnect: the row reads *Not connected* and Google no longer lists
+  the app" is an emulator check (the row) and a phone check (Google's list).
+- **A phone check names its reason** from the table. "To be sure" and "it is quick" are not reasons.
+- **Needing a debug build points to emulator.** CI already runs the debug build, so keep such a check on
+  the phone only when vendor behaviour is the thing being checked.
+- CI's emulator is API 34 with Google APIs (`.github/workflows/ci.yml`). A check that depends on another
+  API level is still an emulator check; if CI never runs that level, it is a gap.
+
+### Verify
+
+For every **emulator** check, find the test that proves it. One subagent per session may do this in
+parallel. Read tests from `origin/main` (`git grep … origin/main -- app/src`; in Git Bash, prefix
+`git show origin/main:<path>` with `MSYS_NO_PATHCONV=1`).
+
+It is **covered** only when all of these hold:
+
+1. **Same result.** Read the test's body, not just its name. Its assertion must fail if the behaviour in
+   the check broke. Both misses of the 22 December 2026 run passed CI: the pause tone was tested for
+   length but not for sound (#263), and no test put a handle on each side of a pause (#264).
+2. **Right level.** Logic may be proved by a JVM unit test. What the user sees or taps (a dialog, a
+   label, navigation) needs an instrumented test in `app/src/androidTest`; a view-model test proves the
+   state, not the screen.
+3. **It really ran green**, on a `main` commit that contains the session's merge commit, with both the
+   `Build and test` and `Instrumented tests` jobs successful:
+   ```bash
+   gh run list --branch main --workflow ci.yml --limit 5 --json databaseId,headSha,conclusion
+   gh run view <id> --json jobs -q '.jobs[] | "\(.name) \(.conclusion)"'
+   git merge-base --is-ancestor <mergeCommit> <headSha>
+   ```
+   A test marked `@Ignore`, or skipped on CI's API level by an `assume…` or `@SdkSuppress`, did not run.
+
+Otherwise it is a **gap**: write what is missing and the test that would close it (class, unit or
+instrumented, what it asserts). When only part of the result is asserted, the rest is the gap.
+
+**Check the verdicts yourself** before using them: open each named test and confirm it exists and
+asserts what the subagent says. Gaps are never fixed here (read-only on code): Step 4 offers to send
+them to the sessions that made the changes.
+
+---
+
 ## Step 3 — Design the plan
 
-One plan, not one per session. Its job is to cover every card with the fewest device-state changes.
+One plan, not one per session. Its job is to cover every **phone** check with the fewest device-state
+changes. Steps come only from phone checks and the setup they need; **console** checks go in a short
+*Phase 0* that needs no phone. No phone and no console checks at all → the plan is the coverage tables
+alone: say so in Step 4, and skip Steps 5 and 6.
 
 1. **Build gate.** The highest *Ships in* across the cards is the minimum installed versionName. A card
    needing `release` and one needing `debug` cannot share a run: split them into two phases and say
@@ -162,9 +232,8 @@ One plan, not one per session. Its job is to cover every card with the fewest de
    6. anything that ends the state (stopping recording, disconnecting, offline, revoked permission) last.
 3. **Merge steps that check several cards at once** — a single "start recording" can check a waveform
    card, a keep-alive card and a contrast card. Each step lists the cards it covers.
-4. **Coverage matrix.** Every card's every check maps to at least one step, or appears under *Not
-   device-testable* with its reason. No card may be silently dropped; a check that cannot be reached
-   is listed as such.
+4. **Coverage matrix.** Every card's every check maps to at least one step, a named covering test, a
+   gap, or *Not testable* with its reason. No check and no card may be silently dropped.
 5. **Size.** Aim for steps a person can do in a sitting. Past ~40 steps, split into named sessions of
    the plan (Part A / Part B) the user can run on different days.
 
@@ -181,13 +250,21 @@ Save it to `.claude/testing-plans/plan-<YYYY-MM-DD>.md` in the worktree (create 
 What the phone needs before step 1: build, account, Wi-Fi, permissions state, data that may be wiped.
 
 ## Phase 1 — <device state>
-| # | Do | Expect | Covers | Log signal |
-|---|----|--------|--------|------------|
-| 1 | Tap **Start Recording** | Notification appears; waveform draws the current minute | #173, #161 | `RecordingService` segment start |
+| # | Do | Expect | Covers | Why a phone | Log signal |
+|---|----|--------|--------|-------------|------------|
+| 1 | Tap **Start Recording**, speak, save, play the file | Your voice is clear from start to end | #173, #263 | real microphone | `RecordingService` segment start |
 
 ## Coverage
-| Session | Steps | Not device-testable |
-|---------|-------|---------------------|
+| Session | Phone and console steps | Emulator checks covered | Gaps | Not testable |
+|---------|-------------------------|-------------------------|------|--------------|
+| #263 | 3, 4 | 2 of 2 | 0 | — |
+
+## Emulator coverage
+CI run: <link>, on <headSha>
+| Session, check | Verdict | Test (class and name), or the test that is missing |
+|----------------|---------|----------------------------------------------------|
+| #263 check 1 | covered | `GapMarkerSaveTest.theMarkerFallsThenRisesInFull` (instrumented) |
+| #264 check 1 | **gap** | `MainViewModelGapTest`: one handle on each side of a pause keeps a minute of audio |
 
 ## Test cards
 <every card from Step 2, verbatim>
@@ -198,11 +275,45 @@ What the phone needs before step 1: build, account, Wi-Fi, permissions state, da
 ## Step 4 — Approval
 
 Show the user, in chat: the counts from Step 1, the phases with their step counts, the coverage table,
-anything marked *needs the user's input*, and the plan's path. Ask one question — run it now, or
-change something first. Any destructive step (`pm clear`, a revoked permission) is named in this
-message.
+**every gap in plain words** (what is not tested, and the test that would close it), anything marked
+*needs the user's input*, and the plan's path. Ask one question — run the phone steps now, deal with
+the gaps first, or change something. For each gap, name the session that would be asked to add the
+test (Step 4b), so a yes covers exactly those messages. Any destructive step (`pm clear`, a revoked
+permission) is named in this message.
 
-`--plan-only` → stop here: the plan path and the summary are the result.
+`--plan-only` → stop after this step, and after Step 4b if the user says yes to the gaps: the plan path
+and the summary are the result.
+
+### 4b — Send the gaps to their sessions
+
+Only after the user's yes, and only for the gaps they agreed to.
+
+- **The session that worked the issue adds the test.** It already knows the change. That is the
+  session its card came from. Do not file a GitHub issue for the gap.
+- **One message per session**, holding all of its gaps. If two sessions' gaps belong in the same test
+  class, send both to one of them, so two sessions never edit the same file.
+- **Send it with `SendMessage`**, `to` set to the session's `local_…` id from `list_sessions` (load the
+  tool with `ToolSearch` if it is deferred). The message must stand on its own: that session may hold
+  an older copy of `/work`, and its issue is already closed.
+
+  ```
+  Please add the missing automated test for #<N>. The user approved this request in /testing-plan.
+
+  Not tested today: <the check: action → expected result>
+  Missing test: <class, new or existing> (<instrumented in app/src/androidTest | unit in app/src/test>),
+  asserting <the result>. Closest existing test: <class.name, and what it leaves out>.
+
+  Work on a new branch from an up-to-date origin/main. Change tests only: no app code, no version bump,
+  no release, no new issue. Make sure the test can fail when the behaviour breaks. Never run
+  instrumented tests on a connected phone: they erase the app's data there. Then follow your usual
+  review, PR, CI and squash-merge steps; "Build and test" and "Instrumented tests" must both be green.
+  If the test shows that the app is wrong, stop and report it to the user instead of fixing it.
+  ```
+- **File a GitHub issue only when no session can take it:** none covers the gap, or the message could
+  not be delivered. Say which, and ask before filing. A message reported as queued or unconfirmed may
+  still arrive: do not send it again, and do not file an issue for it.
+- **The gap stays open** until its test has merged and run green under the Step 2b rules. "The session
+  was asked" and "the session says it is done" are not coverage. The phone steps do not wait for it.
 
 ---
 
@@ -282,13 +393,21 @@ sequence that produced it.
 ## Blocked and not run
 What could not be reached and why.
 
-## Not device-testable
+## Emulator coverage
+The plan's table, with its gaps first and, for each, the session asked to add the test (or "not
+asked"). Re-check every gap with Step 2b now: it becomes covered only if its test has merged and run
+green.
+
+## Not testable
 Carried over from the plan.
 ```
 
-A session is `pass` only when every one of its device-testable checks passed. One `fail` makes it
-`fail`; otherwise any `blocked` or `not run` makes it `incomplete`.
+A session is `pass` only when every phone and console check passed **and** every emulator check is
+covered. One `fail` makes it `fail`; otherwise any `blocked`, `not run` or open gap makes it
+`incomplete`, and the note says which. A session with no phone or console checks gets its verdict from
+its emulator coverage alone.
 
-Then, in chat: the report path, the table, and for failures two offers — `/device-debug <issue>` to
-find the cause, and filing a GitHub issue (asked, never done). Which sessions to archive or move out
+Then, in chat: the report path, the table, the open gaps, and for failures two offers —
+`/device-debug <issue>` to find the cause, and filing a GitHub issue (asked, never done). For gaps no
+session was asked about, offer Step 4b again, unless the user already declined it. Which sessions to archive or move out
 of Testing stays with the user: say which ones passed, and do nothing to them.
