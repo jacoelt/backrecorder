@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -43,7 +44,8 @@ import javax.inject.Inject
 
 /**
  * What the user is told when a saved recording's Drive copy fails (#84, #199): the message on the
- * main screen, and the notification, whose lock-screen version must not name the recording.
+ * main screen, and the notification, whose lock-screen version must not name the recording. And that
+ * they are told nothing when the copy gets there in the end.
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
@@ -125,8 +127,7 @@ class UploadFailureReportTest {
         assertTrue("The message must name the recording", RECORDING_NAME in message)
 
         server.refuseUploadsForFullStorage()
-        val saved = File(appContext.cacheDir, "upload-failure.m4a").apply { writeBytes(ByteArray(64)) }
-        savedRecordingUploader.enqueue(saved, RECORDING_NAME)
+        enqueueSavedRecording()
 
         composeRule.waitUntil(STATE_TIMEOUT_MS) {
             composeRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
@@ -134,7 +135,10 @@ class UploadFailureReportTest {
         composeRule.onNodeWithText(message).assertIsDisplayed()
 
         val title = appContext.getString(R.string.cloud_saved_upload_failed_title)
-        val notification = theOnlyCloudNotification()
+        awaitUploadFinished()
+        val posted = cloudNotifications()
+        assertEquals("Upload-failure notifications", 1, posted.size)
+        val notification = posted.single()
         // Being offline is reported with the same words, without Drive ever being asked.
         assertEquals(
             "Uploads refused for a full Drive",
@@ -160,14 +164,51 @@ class UploadFailureReportTest {
         }
     }
 
-    /**
-     * Counted only once the upload is over and the system has caught up with everything it posted.
-     * Notifications are posted in the order they were sent, so a later one on another channel
-     * being up means any duplicate would be too.
-     */
-    private fun theOnlyCloudNotification(): Notification = runBlocking {
-        awaitUntil("The failed upload never finished") { stagedUploads().isEmpty() }
+    /** The first check goes unanswered, so the uploader gives up on it and tries again (#199). */
+    @Test
+    fun aDriveThatAnswersAfterASilenceGetsOneCopyAndTheUserIsToldNothing() {
+        FirstLaunchScreens.awaitMainScreen(composeRule)
+        val message = appContext.getString(R.string.cloud_saved_upload_failed, RECORDING_NAME)
 
+        server.ignoreNextReachabilityCheck()
+        enqueueSavedRecording()
+
+        // Looked for throughout: a message shown early would have left the screen by the end.
+        awaitUploadFinished {
+            composeRule.onAllNodesWithText(message).assertCountEquals(0)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(message).assertCountEquals(0)
+        assertEquals("Upload-failure notifications", 0, cloudNotifications().size)
+
+        assertEquals(
+            "The first check must go unanswered and the second be answered",
+            listOf(FakeDriveServer.UNANSWERED, 200),
+            server.recordedCalls()
+                .filter { it.path.trimEnd('/').endsWith("/about") && it.query["fields"] == "kind" }
+                .map { it.status }
+        )
+        assertEquals("Copies on Drive", 1, server.entries().count { it.name == RECORDING_NAME })
+    }
+
+    private fun enqueueSavedRecording() {
+        val saved = File(appContext.cacheDir, "upload-report.m4a").apply { writeBytes(ByteArray(64)) }
+        savedRecordingUploader.enqueue(saved, RECORDING_NAME)
+    }
+
+    /** The uploader deletes its staged file last, after anything it reports. */
+    private fun awaitUploadFinished(meanwhile: () -> Unit = {}) {
+        composeRule.waitUntil(UPLOAD_TIMEOUT_MS) {
+            meanwhile()
+            stagedUploads().isEmpty()
+        }
+    }
+
+    /**
+     * Call once the upload is over. Notifications are posted in the order they were sent, so a
+     * later one on another channel being up means any the upload sent are up too.
+     */
+    private fun cloudNotifications(): List<Notification> = runBlocking {
         notificationManager.notify(
             MARKER_ID,
             NotificationCompat.Builder(appContext, BackRecorderApp.RECOVERY_CHANNEL_ID)
@@ -177,10 +218,7 @@ class UploadFailureReportTest {
         awaitUntil("The marker notification was never posted") {
             notificationManager.activeNotifications.any { it.id == MARKER_ID }
         }
-
-        val posted = notificationManager.activeNotifications.filter(::isOnCloudChannel)
-        assertEquals("Upload-failure notifications", 1, posted.size)
-        posted.single().notification
+        notificationManager.activeNotifications.filter(::isOnCloudChannel).map { it.notification }
     }
 
     private fun isOnCloudChannel(posted: StatusBarNotification): Boolean =
@@ -194,5 +232,8 @@ class UploadFailureReportTest {
     private companion object {
         const val RECORDING_NAME = "Chat with HR.m4a"
         const val MARKER_ID = 1
+
+        /** Well over one unanswered check, which is given up on after 30 s at most, plus the retry. */
+        const val UPLOAD_TIMEOUT_MS = 90_000L
     }
 }
