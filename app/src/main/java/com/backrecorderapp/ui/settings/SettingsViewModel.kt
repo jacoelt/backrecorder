@@ -474,7 +474,7 @@ class SettingsViewModel @Inject constructor(
             // never lands the next launch would silently restore the account the user removed.
             persist("Drive disconnect") { appPreferences.setDriveDisconnected(true) }
             // Forgetting the pinned account is a write of its own, made after the session is dropped.
-            driveAuthManager.signOut()
+            persist("Drive sign-out") { driveAuthManager.signOut() }
             persist("upload mode on disconnect") {
                 appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
             }
