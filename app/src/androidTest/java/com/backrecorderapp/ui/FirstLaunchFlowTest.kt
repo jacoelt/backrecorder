@@ -149,10 +149,11 @@ class FirstLaunchFlowTest {
         )
         appContext.startActivity(launcherTap)
 
-        // Through appContext: the rule's own activity is gone where Back destroys it.
+        // Through appContext: the rule's own activity is gone where Back destroys it. No root is
+        // required, or a relaunch slower than Compose's own 2 s wait for one would throw.
         composeRule.waitUntil(timeoutMillis = FirstLaunchScreens.AWAIT_TIMEOUT_MS) {
             composeRule.onAllNodesWithText(appContext.getString(R.string.start_recording))
-                .fetchSemanticsNodes().isNotEmpty()
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         listOf(R.string.disclaimer_title, R.string.privacy_title).forEach {
             composeRule.onNodeWithText(appContext.getString(it)).assertDoesNotExist()
