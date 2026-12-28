@@ -33,6 +33,7 @@ import com.backrecorderapp.data.preferences.CloudUploadMode
 import com.backrecorderapp.di.AppPreferencesDataStore
 import com.backrecorderapp.di.AppPreferencesDataStoreModule
 import com.backrecorderapp.testing.PreferenceSnapshot
+import com.backrecorderapp.testing.STATE_TIMEOUT_MS
 import com.backrecorderapp.testing.appContext
 import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.createNotificationChannels
@@ -186,7 +187,6 @@ class SettingNotSavedFlowTest {
 
             awaitSelected(option)
             assertNoDialog()
-            // Off is also what an unread screen shows, so the stored value has to agree.
             check(runBlocking { appPreferences.cloudUploadMode.first() } == mode) {
                 "$mode was selected on screen but not stored"
             }
@@ -195,12 +195,12 @@ class SettingNotSavedFlowTest {
 
     private fun string(id: Int) = composeRule.activity.getString(id)
 
-    private fun awaitText(id: Int) = composeRule.waitUntil(timeoutMillis = 30_000) {
+    private fun awaitText(id: Int) = composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) {
         composeRule.onAllNodesWithText(string(id)).fetchSemanticsNodes().isNotEmpty()
     }
 
     private fun openSettingsWithDriveConnected() {
-        composeRule.waitUntil(timeoutMillis = 30_000) {
+        composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) {
             composeRule.onAllNodesWithContentDescription("Settings")
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -219,7 +219,7 @@ class SettingNotSavedFlowTest {
     private fun uploadOption(option: Int): SemanticsNodeInteraction =
         composeRule.onNode(radioOf(option))
 
-    private fun awaitSelected(option: Int) = composeRule.waitUntil(timeoutMillis = 10_000) {
+    private fun awaitSelected(option: Int) = composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) {
         composeRule.onAllNodes(radioOf(option) and isSelected()).fetchSemanticsNodes().isNotEmpty()
     }
 
