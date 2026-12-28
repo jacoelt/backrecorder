@@ -149,7 +149,13 @@ not ask for them.
 ## 5. Devices
 
 - **Emulator** (for `./gradlew :app:connectedDebugAndroidTest`): create an AVD in Android
-  Studio's Device Manager. CI runs these tests anyway, so this is optional.
+  Studio's Device Manager. CI runs these tests anyway, so this is optional. The tests erase
+  the app's data, so the Gradle task refuses to start when it would reach a real phone:
+  disconnect the phone (wireless debugging included), or set `ANDROID_SERIAL` to the
+  emulator's serial from `adb devices`. For a deliberate run on a spare device, add
+  `-PallowInstrumentedTestsOn=<serial>` to the command. **Two routes are not checked:**
+  `adb shell am instrument`, and Android Studio's own test runner. Studio is covered only
+  while its "Run Android instrumented tests using Gradle" testing setting is on.
 - **Phone** (for `/device-debug` and `/testing-plan`): pair again over wireless ADB. Those
   skills ask for the IP and pairing code when they run. Over ADB Claude only reads from the
   phone; the owner makes every change on the phone by hand.

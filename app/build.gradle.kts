@@ -1,3 +1,6 @@
+import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
+import com.backrecorderapp.build.InstrumentedTestDeviceGuard
+import com.backrecorderapp.build.ProcessAdb
 import java.util.Properties
 
 plugins {
@@ -130,6 +133,23 @@ android {
                 "META-INF/NOTICE.md"
             )
         }
+    }
+}
+
+// Selected by its (internal) type rather than by name, so that an Android plugin update that
+// changes the task breaks the build instead of silently dropping the check.
+tasks.withType<DeviceProviderInstrumentTestTask>().configureEach {
+    val adb = androidComponents.sdkComponents.adb
+    // Only the command line counts: `providers.gradleProperty` would also read gradle.properties.
+    val allowedSerial = gradle.startParameter.projectProperties[InstrumentedTestDeviceGuard.ALLOW_PROPERTY]
+    val serialOption = testRunnerFactory.deviceSerialValues
+    val connectedCheckSerialOption = testRunnerFactory.connectedCheckDeviceSerials
+    doFirst {
+        InstrumentedTestDeviceGuard(ProcessAdb(adb.get().asFile)).check(
+            taskSerials = serialOption.orNull ?: connectedCheckSerialOption.getOrElse(emptyList()),
+            androidSerial = System.getenv("ANDROID_SERIAL"),
+            allowedSerial = allowedSerial,
+        )
     }
 }
 

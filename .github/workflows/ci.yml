@@ -66,6 +66,10 @@ jobs:
         id: unit_tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
+      # A normal build compiles buildSrc but does not run its tests.
+      - name: Build logic tests
+        run: ./gradlew :buildSrc:test --no-daemon
+
       - name: Upload unit test report
         if: ${{ failure() && steps.unit_tests.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
