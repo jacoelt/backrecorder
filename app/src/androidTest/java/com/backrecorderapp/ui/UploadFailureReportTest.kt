@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.core.app.NotificationCompat
@@ -121,7 +120,7 @@ class UploadFailureReportTest {
 
     @Test
     fun aFailedDriveCopyIsReportedOnScreenAndInOneDiscreetNotification() {
-        awaitMainScreen()
+        FirstLaunchScreens.awaitMainScreen(composeRule)
         val message = appContext.getString(R.string.cloud_saved_upload_failed, RECORDING_NAME)
         assertTrue("The message must name the recording", RECORDING_NAME in message)
 
@@ -136,6 +135,12 @@ class UploadFailureReportTest {
 
         val title = appContext.getString(R.string.cloud_saved_upload_failed_title)
         val notification = theOnlyCloudNotification()
+        // Being offline is reported with the same words, without Drive ever being asked.
+        assertEquals(
+            "Uploads refused for a full Drive",
+            1,
+            server.recordedCalls().count { it.status == 403 }
+        )
         assertEquals(title, notification.text(Notification.EXTRA_TITLE))
         assertEquals(message, notification.text(Notification.EXTRA_TEXT))
         assertEquals(message, notification.text(Notification.EXTRA_BIG_TEXT))
@@ -152,13 +157,6 @@ class UploadFailureReportTest {
             @Suppress("DEPRECATION")
             val value = publicVersion.extras.get(key).toString()
             assertFalse("The public version names the recording in $key", RECORDING_NAME in value)
-        }
-    }
-
-    private fun awaitMainScreen() {
-        composeRule.waitUntil(STATE_TIMEOUT_MS) {
-            composeRule.onAllNodesWithContentDescription("Settings")
-                .fetchSemanticsNodes().isNotEmpty()
         }
     }
 
