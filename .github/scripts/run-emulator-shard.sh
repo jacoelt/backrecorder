@@ -25,8 +25,14 @@ run() {
   shift
   # Gradle leaves the last run's files in place when it stops before running anything.
   rm -rf "$OUTPUT"
-  ./gradlew :app:connectedDebugAndroidTest --no-daemon "$@"
+  ./gradlew :app:connectedDebugAndroidTest --no-daemon "$@" | tee "$RESULTS/gradle-$attempt.txt"
   local status=$?
+  # Without this, the check that keeps these tests off real phones (#282) could come unattached
+  # and nothing would fail.
+  if [ "$status" -eq 0 ] && ! grep -q "Instrumented test device check passed" "$RESULTS/gradle-$attempt.txt"; then
+    echo "::error::The tests ran without the device check that keeps them off real phones."
+    exit 1
+  fi
   mkdir -p "$RESULTS/$attempt"
   find "$OUTPUT" -name 'TEST-*.xml' -exec cp {} "$RESULTS/$attempt/" \; 2>/dev/null
   return "$status"

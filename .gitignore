@@ -9,6 +9,7 @@
 .cxx
 local.properties
 /app/build
+/buildSrc/build
 /app/release
 *.apk
 *.aab
