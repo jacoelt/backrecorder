@@ -5,6 +5,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.api.services.drive.DriveScopes
+import kotlinx.coroutines.CompletableDeferred
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,7 +36,7 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
     @Volatile
     var grantedScopes: List<String> = listOf(DriveScopes.DRIVE_FILE)
 
-    /** When set, every `authorize` fails with it, as a network error would. */
+    /** When set, every call fails with it, as a network error would. */
     @Volatile
     var failure: Exception? = null
 
@@ -46,6 +47,30 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
      */
     @Volatile
     private var granted: Boolean = false
+
+    @Volatile
+    private var revocationHold: Hold? = null
+
+    /** Parks the calls that reach it until [release], as a Play Services that never answers. */
+    class Hold {
+        private val released = CompletableDeferred<Unit>()
+
+        @Volatile
+        var reached = false
+            private set
+
+        fun release() {
+            released.complete(Unit)
+        }
+
+        internal suspend fun park() {
+            reached = true
+            released.await()
+        }
+    }
+
+    /** Every later `revokeAccess` is recorded, then waits on the hold. Release it in a `finally`. */
+    fun holdRevocations(): Hold = Hold().also { revocationHold = it }
 
     /** Gives the fake a grant, so the next `authorize` succeeds. */
     fun grantAccess() {
@@ -73,6 +98,8 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
         grantedScopes = listOf(DriveScopes.DRIVE_FILE)
         failure = null
         granted = false
+        revocationHold?.release()
+        revocationHold = null
     }
 
     override suspend fun authorize(request: AuthorizationRequest): AuthorizationResult {
@@ -94,6 +121,8 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
 
     override suspend fun revokeAccess(request: RevokeAccessRequest) {
         revoked += request.account?.name
+        revocationHold?.park()
+        failure?.let { throw it }
     }
 
     override fun resultFromIntent(data: Intent): AuthorizationResult =

@@ -3,6 +3,7 @@ package com.backrecorderapp.ui.settings
 import android.app.Activity
 import android.app.PendingIntent
 import android.util.Log
+import androidx.lifecycle.ViewModelStore
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.backrecorderapp.data.billing.BillingPeriod
@@ -647,10 +648,45 @@ class SettingsViewModelTest {
         // next launch would silently restore the account the user just removed.
         coVerifyOrder {
             appPreferences.setDriveDisconnected(true)
+            appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
             driveAuthManager.signOut()
         }
-        coVerify { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) }
     }
+
+    @Test
+    fun `a disconnect completes when Settings is left during its first write`() = runTest {
+        val write = CompletableDeferred<Unit>()
+        coEvery { appPreferences.setDriveDisconnected(true) } coAnswers { write.await() }
+        val viewModel = createViewModel()
+        val backStackEntry = ViewModelStore().apply { put("settings", viewModel) }
+
+        viewModel.disconnectDrive()
+        backStackEntry.clear()
+        write.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify { appPreferences.setCloudUploadMode(CloudUploadMode.OFF) }
+        coVerify(exactly = 1) { driveAuthManager.signOut() }
+    }
+
+    @Test
+    fun `a disconnect write that fails after Settings is left does not stop the sign-out`() =
+        runTest {
+            val write = CompletableDeferred<Unit>()
+            coEvery { appPreferences.setDriveDisconnected(true) } coAnswers {
+                write.await()
+                throw IOException()
+            }
+            val viewModel = createViewModel()
+            val backStackEntry = ViewModelStore().apply { put("settings", viewModel) }
+
+            viewModel.disconnectDrive()
+            backStackEntry.clear()
+            write.complete(Unit)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { driveAuthManager.signOut() }
+        }
 
     @Test
     fun `setCloudUploadMode off stops sync without asking for the grant`() = runTest {

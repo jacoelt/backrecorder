@@ -1,6 +1,16 @@
 package com.backrecorderapp.ui
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
@@ -19,23 +31,32 @@ import com.backrecorderapp.data.cloud.FakeDriveAuthorizationClient
 import com.backrecorderapp.data.cloud.FakeDriveServer
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
+import com.backrecorderapp.di.AppPreferencesDataStore
 import com.backrecorderapp.testing.PreferenceSnapshot
+import com.backrecorderapp.testing.STATE_TIMEOUT_MS
 import com.backrecorderapp.testing.awaitUntil
 import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.createNotificationChannels
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
+import java.io.IOException
 import javax.inject.Inject
 
 /**
- * Connecting Drive from the settings screen (#102), against the real Hilt graph with only the
- * Play Services grant and the Drive backend faked.
+ * Connecting Drive from the settings screen (#102) and disconnecting it (#142), against the real
+ * Hilt graph with only the Play Services grant and the Drive backend faked.
  *
  * What no JVM test reaches: that a tap on the real button drives the real `DriveAuthManager`
  * through its session lock and identity lookup and comes back with the row changed — the whole
@@ -56,6 +77,7 @@ class DriveConnectFlowTest {
     @Inject lateinit var server: FakeDriveServer
     @Inject lateinit var driveAuthManager: DriveAuthManager
     @Inject lateinit var cloudSyncManager: CloudSyncManager
+    @Inject @AppPreferencesDataStore lateinit var store: DataStore<Preferences>
 
     private val preferences = PreferenceSnapshot()
 
@@ -131,6 +153,87 @@ class DriveConnectFlowTest {
         }
     }
 
+    private fun goBack() {
+        composeRule.onNodeWithContentDescription("Back").performClick()
+    }
+
+    private fun awaitNode(matcher: SemanticsMatcher, timeoutMillis: Long = STATE_TIMEOUT_MS) {
+        composeRule.waitUntil("a node where ${matcher.description}", timeoutMillis) {
+            composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun awaitText(id: Int) = awaitNode(hasText(string(id)))
+
+    private fun tap(id: Int) {
+        composeRule.onNodeWithText(string(id)).performScrollTo().performClick()
+    }
+
+    /** The radio button is a node of its own beside the title, inside the option's row. */
+    private fun awaitUploadModeShown(title: Int) =
+        awaitNode(isSelectable() and isSelected() and hasParent(hasText(string(title))))
+
+    private fun assertNoDialog() {
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(isDialog()).assertCountEquals(0)
+    }
+
+    /** Waits for the pin too, since a revocation names the account only once it is known. */
+    private fun connectFromSettings() {
+        driveAuthorization.grantAccess()
+        tap(R.string.settings_drive_connect)
+        awaitText(R.string.settings_drive_connected)
+        awaitUploadModeShown(R.string.settings_cloud_wifi_only)
+        runBlocking {
+            awaitUntil("the Drive account was never pinned") {
+                appPreferences.driveAccountId.first() == FakeDriveServer.DEFAULT_ACCOUNT_ID
+            }
+        }
+    }
+
+    private fun assertDisconnectedInSettings() {
+        awaitText(R.string.settings_drive_not_connected)
+        composeRule.onNodeWithText(string(R.string.settings_drive_connect)).assertIsEnabled()
+        awaitUploadModeShown(R.string.settings_cloud_off)
+        // The last thing a disconnect writes, so any failed write has raised its dialog by now.
+        runBlocking {
+            awaitUntil("the Drive account was never forgotten") {
+                appPreferences.driveAccountId.first() == null
+            }
+        }
+        assertNoDialog()
+    }
+
+    /** Runs [block] with every preference write queued, as on a slow disk. */
+    private fun whileStoreIsBusy(block: () -> Unit) = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val slowWrite = launch(Dispatchers.IO) {
+            store.updateData {
+                started.complete(Unit)
+                finish.await()
+                it
+            }
+        }
+        started.await()
+        try {
+            block()
+        } finally {
+            finish.complete(Unit)
+        }
+        slowWrite.join()
+    }
+
+    private fun assertRevokedOnce() {
+        composeRule.waitUntil("the revocation", 10_000) {
+            driveAuthorization.revokedAccounts().isNotEmpty()
+        }
+        assertEquals(
+            listOf<String?>(FakeDriveServer.DEFAULT_ACCOUNT_EMAIL),
+            driveAuthorization.revokedAccounts()
+        )
+    }
+
     @Test
     fun connectingDriveFlipsTheRowAndTurnsUploadsOn() {
         openSettings()
@@ -163,5 +266,95 @@ class DriveConnectFlowTest {
                 appPreferences.driveAccountId.first() == FakeDriveServer.DEFAULT_ACCOUNT_ID
             }
         }
+
+        awaitUploadModeShown(R.string.settings_cloud_wifi_only)
+        assertNoDialog()
+    }
+
+    @Test
+    fun disconnectingRevokesTheAccountAndStaysDisconnected() {
+        openSettings()
+        connectFromSettings()
+
+        tap(R.string.settings_drive_disconnect)
+
+        assertDisconnectedInSettings()
+        assertRevokedOnce()
+
+        // The fake still has its grant, so only the recorded disconnect stops the reopened
+        // screen from restoring the account. That restore would land after the row is read.
+        assertTrue(runBlocking { appPreferences.driveDisconnected.first() })
+        goBack()
+        openSettings()
+        composeRule.onNodeWithText(string(R.string.settings_drive_not_connected))
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun connectShowsItIsBusyUntilTheRevocationAnswers() {
+        openSettings()
+        connectFromSettings()
+        val revocation = driveAuthorization.holdRevocations()
+        try {
+            tap(R.string.settings_drive_disconnect)
+            composeRule.waitUntil("the revocation to start", 10_000) { revocation.reached }
+            assertDisconnectedInSettings()
+            val tokensBefore = driveAuthorization.issuedTokens()
+
+            tap(R.string.settings_drive_connect)
+
+            val busyConnect = hasText(string(R.string.settings_drive_connect)) and
+                hasStateDescription(string(R.string.settings_drive_connecting))
+            awaitNode(busyConnect, timeoutMillis = 10_000)
+            // Nothing signals "still waiting", so a connect that does not wait is given time to
+            // show itself.
+            val connectedEarly = runCatching {
+                composeRule.waitUntil(timeoutMillis = 2_000) {
+                    driveAuthorization.issuedTokens() != tokensBefore
+                }
+            }.isSuccess
+            assertFalse("Google was asked again before the revocation answered", connectedEarly)
+            composeRule.onNode(busyConnect).assertIsNotEnabled()
+        } finally {
+            revocation.release()
+        }
+        awaitText(R.string.settings_drive_connected)
+    }
+
+    @Test
+    fun leavingRightAfterDisconnectStillDisconnects() {
+        openSettings()
+        connectFromSettings()
+
+        whileStoreIsBusy {
+            tap(R.string.settings_drive_disconnect)
+            goBack()
+            composeRule.waitUntil("Settings to be gone", 10_000) {
+                composeRule.onAllNodesWithText(string(R.string.settings_cloud_storage))
+                    .fetchSemanticsNodes().isEmpty()
+            }
+        }
+
+        assertRevokedOnce()
+        openSettings()
+        assertDisconnectedInSettings()
+    }
+
+    @Test
+    fun disconnectingWhileGoogleIsUnreachableDisconnectsAndCanReconnect() {
+        openSettings()
+        connectFromSettings()
+        driveAuthorization.failure = IOException("no network")
+
+        tap(R.string.settings_drive_disconnect)
+
+        assertRevokedOnce()
+        assertDisconnectedInSettings()
+
+        driveAuthorization.failure = null
+        tap(R.string.settings_drive_connect)
+        awaitText(R.string.settings_drive_connected)
+        awaitUploadModeShown(R.string.settings_cloud_wifi_only)
+        assertNoDialog()
     }
 }

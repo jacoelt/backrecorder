@@ -3,8 +3,8 @@
 - Selections survive interruptions; saves don't stall.
 - Handles work at the edges.
 - A live "15 min" selection stays 15 min and free.
-- After a stop, the last 24h is kept up to 3 days, with deletion warning; gaps show.
+- After a stop, the last 24h is kept up to 3 days, with a warning; gaps show.
 - After a restart, resume in a tap.
-- Marketing tracking removed.
+- No marketing tracking.
 - Settings: privacy policy, unsaved-change warning.
-- Drive: switch account, quick failure alerts.
+- Drive: switch account, reliable disconnect, failure alerts.
