@@ -372,7 +372,7 @@ class SubscriptionGateFlowTest {
     /**
      * Issue #85: the grant outlives the subscription, so the Drive row must stop reading
      * "Connected" when entitlement lapses under a live screen - which is the part nothing
-     * re-evaluated. The grant is deliberately kept, so only the label is asserted.
+     * re-evaluated. The grant is deliberately kept: only Disconnect may revoke it (#142).
      */
     @Test
     fun aLapsedSubscriberIsNotToldTheirDriveAccountIsWorking() {
@@ -396,6 +396,11 @@ class SubscriptionGateFlowTest {
         // this asserts the contradictory label is gone, not merely that another one appeared.
         composeRule.onAllNodesWithText(string(R.string.settings_drive_connected))
             .assertCountEquals(0)
+        assertEquals(
+            "a lapse must not revoke the account's access",
+            emptyList<String?>(),
+            authorizationClient.revokedAccounts()
+        )
     }
 
     // --- Extended recording, through SaveRecordingUseCase -------------------------------------

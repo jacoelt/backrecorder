@@ -1,6 +1,16 @@
 package com.backrecorderapp.ui
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -27,6 +37,9 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -34,7 +47,7 @@ import org.junit.runner.RunWith
 import javax.inject.Inject
 
 /**
- * Connecting Drive from the settings screen (#102), against the real Hilt graph with only the
+ * Connecting Drive from the settings screen (#102) and disconnecting it (#142), against the real Hilt graph with only the
  * Play Services grant and the Drive backend faked.
  *
  * What no JVM test reaches: that a tap on the real button drives the real `DriveAuthManager`
@@ -131,6 +144,54 @@ class DriveConnectFlowTest {
         }
     }
 
+    private fun goBack() {
+        composeRule.onNodeWithContentDescription("Back").performClick()
+    }
+
+    private fun awaitNode(matcher: SemanticsMatcher, timeoutMillis: Long = 30_000) {
+        composeRule.waitUntil("a node where ${matcher.description}", timeoutMillis) {
+            composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun awaitText(id: Int) = awaitNode(hasText(string(id)))
+
+    private fun tap(id: Int) {
+        composeRule.onNodeWithText(string(id)).performScrollTo().performClick()
+    }
+
+    /** The radio button is a node of its own beside the title, inside the option's row. */
+    private fun awaitUploadModeShown(title: Int) =
+        awaitNode(isSelectable() and isSelected() and hasParent(hasText(string(title))))
+
+    private fun assertNoDialog() {
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(isDialog()).assertCountEquals(0)
+    }
+
+    /** Waits for the pin too, since a revocation names the account only once it is known. */
+    private fun connectFromSettings() {
+        driveAuthorization.grantAccess()
+        tap(R.string.settings_drive_connect)
+        awaitText(R.string.settings_drive_connected)
+        awaitUploadModeShown(R.string.settings_cloud_wifi_only)
+        runBlocking {
+            awaitUntil("the Drive account was never pinned") {
+                appPreferences.driveAccountId.first() == FakeDriveServer.DEFAULT_ACCOUNT_ID
+            }
+        }
+    }
+
+    private fun assertRevokedOnce() {
+        composeRule.waitUntil("the revocation", 10_000) {
+            driveAuthorization.revokedAccounts().isNotEmpty()
+        }
+        assertEquals(
+            listOf<String?>(FakeDriveServer.DEFAULT_ACCOUNT_EMAIL),
+            driveAuthorization.revokedAccounts()
+        )
+    }
+
     @Test
     fun connectingDriveFlipsTheRowAndTurnsUploadsOn() {
         openSettings()
@@ -162,6 +223,88 @@ class DriveConnectFlowTest {
             awaitUntil("the Drive account was never pinned") {
                 appPreferences.driveAccountId.first() == FakeDriveServer.DEFAULT_ACCOUNT_ID
             }
+        }
+
+        awaitUploadModeShown(R.string.settings_cloud_wifi_only)
+        assertNoDialog()
+    }
+
+    @Test
+    fun disconnectingRevokesTheAccountAndStaysDisconnected() {
+        openSettings()
+        connectFromSettings()
+
+        tap(R.string.settings_drive_disconnect)
+
+        awaitText(R.string.settings_drive_not_connected)
+        composeRule.onNodeWithText(string(R.string.settings_drive_connect)).assertIsEnabled()
+        // Off is the last thing a disconnect writes, so any failed write has raised its dialog.
+        awaitUploadModeShown(R.string.settings_cloud_off)
+        assertNoDialog()
+        assertRevokedOnce()
+
+        // The fake still has its grant, so only the recorded disconnect stops the reopened
+        // screen from restoring the account. That restore would land after the row is read.
+        assertTrue(runBlocking { appPreferences.driveDisconnected.first() })
+        goBack()
+        openSettings()
+        composeRule.onNodeWithText(string(R.string.settings_drive_not_connected))
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun connectShowsItIsBusyUntilTheRevocationAnswers() {
+        openSettings()
+        connectFromSettings()
+        val revocation = driveAuthorization.holdRevocations()
+        try {
+            tap(R.string.settings_drive_disconnect)
+            composeRule.waitUntil("the revocation to start", 10_000) { revocation.reached }
+            awaitText(R.string.settings_drive_connect)
+            val tokensBefore = driveAuthorization.issuedTokens()
+
+            tap(R.string.settings_drive_connect)
+
+            val busyConnect = hasText(string(R.string.settings_drive_connect)) and
+                hasStateDescription(string(R.string.settings_drive_connecting))
+            awaitNode(busyConnect, timeoutMillis = 10_000)
+            // Nothing signals "still waiting", so a connect that does not wait is given time to
+            // show itself.
+            val connectedEarly = runCatching {
+                composeRule.waitUntil(timeoutMillis = 2_000) {
+                    driveAuthorization.issuedTokens() != tokensBefore
+                }
+            }.isSuccess
+            assertFalse("Google was asked again before the revocation answered", connectedEarly)
+            composeRule.onNode(busyConnect).assertIsNotEnabled()
+        } finally {
+            revocation.release()
+        }
+        awaitText(R.string.settings_drive_connected)
+    }
+
+    /**
+     * Opening Settings re-checks the grant under the lock a sign-out needs, so on a slow network
+     * the disconnect is still queued when the user leaves and its view model is cleared.
+     */
+    @Test
+    fun leavingRightAfterDisconnectStillDisconnects() {
+        openSettings()
+        connectFromSettings()
+        goBack()
+        val restore = driveAuthorization.holdAuthorizations()
+        try {
+            openSettings()
+            composeRule.waitUntil("the grant check to start", 10_000) { restore.reached }
+
+            tap(R.string.settings_drive_disconnect)
+            goBack()
+            openSettings()
+
+            awaitText(R.string.settings_drive_not_connected)
+            assertRevokedOnce()
+        } finally {
+            restore.release()
         }
     }
 }
