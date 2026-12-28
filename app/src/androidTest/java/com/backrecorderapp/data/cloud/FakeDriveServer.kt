@@ -114,6 +114,9 @@ class FakeDriveServer @Inject constructor() {
     @Volatile
     private var failNextUploadBeforeStoring: Boolean = false
 
+    @Volatile
+    private var storageFull: Boolean = false
+
     private val unansweredReachabilityChecks = AtomicInteger(0)
 
     @Volatile
@@ -205,6 +208,7 @@ class FakeDriveServer @Inject constructor() {
         uploadSessions.clear()
         failNextUploadResponse = false
         failNextUploadBeforeStoring = false
+        storageFull = false
         unansweredReachabilityChecks.set(0)
         accountId = DEFAULT_ACCOUNT_ID
         accountEmail = DEFAULT_ACCOUNT_EMAIL
@@ -243,6 +247,14 @@ class FakeDriveServer @Inject constructor() {
      */
     fun failNextUploadBeforeStoring() {
         failNextUploadBeforeStoring = true
+    }
+
+    /**
+     * Refuses every upload until [reset], as Drive does once the account is out of space. The app
+     * reads this 403 as final, so it reports the failure without retrying first.
+     */
+    fun refuseUploadsForFullStorage() {
+        storageFull = true
     }
 
     /**
@@ -430,6 +442,9 @@ class FakeDriveServer @Inject constructor() {
      * a `Location` to PUT the bytes to.
      */
     private fun startUpload(request: Request): Response {
+        if (storageFull) {
+            return Response(403, error(403, "The storage quota is exceeded", "storageQuotaExceeded"))
+        }
         if (request.query["uploadType"] == "multipart") {
             // The other shape the client can take, kept so a future switch to direct upload does
             // not silently stop exercising this server. The body is multipart, not JSON, so it
@@ -571,7 +586,7 @@ class FakeDriveServer @Inject constructor() {
         .put("createdTime", rfc3339().format(Date(entry.createdTime)))
         .put("parents", JSONArray().apply { entry.parents.forEach { put(it) } })
 
-    private fun error(code: Int, message: String): String = JSONObject()
+    private fun error(code: Int, message: String, reason: String = "fake"): String = JSONObject()
         .put(
             "error",
             JSONObject()
@@ -579,7 +594,7 @@ class FakeDriveServer @Inject constructor() {
                 .put("message", message)
                 .put(
                     "errors",
-                    JSONArray().put(JSONObject().put("message", message).put("reason", "fake"))
+                    JSONArray().put(JSONObject().put("message", message).put("reason", reason))
                 )
         )
         .toString()
@@ -785,6 +800,7 @@ class FakeDriveServer @Inject constructor() {
         200 -> "OK"
         400 -> "Bad Request"
         401 -> "Unauthorized"
+        403 -> "Forbidden"
         404 -> "Not Found"
         else -> "Error"
     }
