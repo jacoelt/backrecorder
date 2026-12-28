@@ -1,9 +1,6 @@
 package com.backrecorderapp.ui
 
 import android.Manifest
-import android.system.ErrnoException
-import android.system.Os
-import android.system.OsConstants
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,6 +23,7 @@ import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.service.RecordingService
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
+import com.backrecorderapp.testing.BlockedFile
 import com.backrecorderapp.testing.PreferenceSnapshot
 import com.backrecorderapp.testing.appContext
 import com.backrecorderapp.testing.awaitRecordingService
@@ -45,9 +43,7 @@ import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.FileDescriptor
 import javax.inject.Inject
-import kotlin.concurrent.thread
 
 /**
  * What the main screen draws while it is still loading: the recording status on its first frame
@@ -226,61 +222,5 @@ class MainScreenReopenWhileRecordingTest {
         const val WAVEFORM_SAMPLES = 100
         const val MIN_BARS = 40
         val BAR_PROBE_OFFSET = 30.dp
-    }
-
-    /**
-     * A named pipe in place of [file]: whoever reads it waits until [release] provides the content.
-     */
-    private class BlockedFile(val file: File) : AutoCloseable {
-        private var writeEnd: FileDescriptor? = null
-
-        var isReleased = false
-            @Synchronized get
-            private set
-
-        init {
-            file.parentFile?.mkdirs()
-            Os.mkfifo(file.absolutePath, OsConstants.S_IRUSR or OsConstants.S_IWUSR)
-        }
-
-        /** Opening the write end without blocking succeeds only once a reader has the pipe open. */
-        @Synchronized
-        fun isBeingRead(): Boolean {
-            if (writeEnd != null || isReleased) return true
-            writeEnd = try {
-                Os.open(file.absolutePath, OsConstants.O_WRONLY or OsConstants.O_NONBLOCK, 0)
-            } catch (e: ErrnoException) {
-                if (e.errno != OsConstants.ENXIO) throw e
-                return false
-            }
-            return true
-        }
-
-        @Synchronized
-        fun release(content: ByteArray) {
-            if (isReleased) return
-            isReleased = true
-            // Read-write never blocks, so a pipe nobody has opened can be released too.
-            val end = writeEnd ?: Os.open(file.absolutePath, OsConstants.O_RDWR, 0)
-            // An ordinary file from here on, or the next reader would wait on a pipe nobody feeds.
-            val readable = File(file.path + ".released").apply { writeBytes(content) }
-            check(readable.renameTo(file)) { "Could not replace the pipe" }
-            Os.write(end, content, 0, content.size)
-            Os.close(end)
-            writeEnd = null
-        }
-
-        /**
-         * A screen that reads the file on the main thread would otherwise hang the whole test run
-         * instead of failing this test.
-         */
-        fun releaseAfter(delayMs: Long, content: ByteArray) {
-            thread(isDaemon = true) {
-                Thread.sleep(delayMs)
-                release(content)
-            }
-        }
-
-        override fun close() = release(ByteArray(0))
     }
 }
