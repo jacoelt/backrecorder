@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
+import com.backrecorderapp.data.db.AppDatabase
 import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
@@ -43,6 +44,7 @@ import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import javax.inject.Inject
 
 /**
@@ -57,6 +59,7 @@ class MainScreenReopenWhileRecordingTest {
 
     @Inject lateinit var recorderFactory: FakeAudioRecorderFactory
     @Inject lateinit var appPreferences: AppPreferences
+    @Inject lateinit var database: AppDatabase
     @Inject lateinit var segmentDao: SegmentDao
     @Inject lateinit var waveformRepository: WaveformRepository
 
@@ -103,7 +106,8 @@ class MainScreenReopenWhileRecordingTest {
 
     /**
      * The clock is stepped by hand, and the status read after every frame: waiting for "Recording"
-     * would also pass on a screen that says "Not recording" until the segments have loaded.
+     * would also pass on a screen that says "Not recording" until the segments have loaded. They
+     * are held back meanwhile, since a quick database can answer before the first frame is laid out.
      */
     @Test
     fun reopenedWhileRecordingTheScreenNeverSaysNotRecording() {
@@ -116,28 +120,41 @@ class MainScreenReopenWhileRecordingTest {
         assertTrue("Closing the app stopped the recording", RecordingService.isRunning.value)
 
         composeRule.mainClock.autoAdvance = false
-        ActivityScenario.launch(MainActivity::class.java).use {
-            var framesBeforeSegments = 0
-            val deadline = System.currentTimeMillis() + TIMEOUT_MS
-            do {
-                assertTrue(
-                    "The segments never reached the screen ($framesBeforeSegments frames had a status)",
-                    System.currentTimeMillis() < deadline
-                )
-                composeRule.mainClock.advanceTimeByFrame()
+        val databaseAnswers = holdDatabase()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                stepFramesUntil("the recording status") {
+                    isShown(RECORDING) && isShown(string(R.string.stop_recording))
+                }
                 assertFalse(
-                    "The reopened screen says it is not recording, after $framesBeforeSegments correct frames",
-                    isShown(FirstLaunchScreens.NOT_RECORDING) || isShown(string(R.string.start_recording))
+                    "The segments were not held back, so the status proves nothing",
+                    isShown(string(R.string.select_time_range))
                 )
-                val segmentsShown = isShown(string(R.string.select_time_range))
-                val statusShown = isShown(RECORDING) && isShown(string(R.string.stop_recording))
-                if (statusShown && !segmentsShown) framesBeforeSegments++
-            } while (!segmentsShown)
-            assertTrue(
-                "The status was only ever drawn together with the segments",
-                framesBeforeSegments > 0
-            )
+                databaseAnswers.countDown()
+                stepFramesUntil("the segments") { isShown(string(R.string.select_time_range)) }
+            }
+        } finally {
+            databaseAnswers.countDown()
         }
+    }
+
+    private fun stepFramesUntil(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        do {
+            assertTrue("The reopened screen never showed $what", System.currentTimeMillis() < deadline)
+            composeRule.mainClock.advanceTimeByFrame()
+            assertFalse(
+                "The reopened screen says it is not recording, before showing $what",
+                isShown(FirstLaunchScreens.NOT_RECORDING) || isShown(string(R.string.start_recording))
+            )
+        } while (!condition())
+    }
+
+    /** Fills Room's threads, so every query from now on waits for the returned latch. */
+    private fun holdDatabase(): CountDownLatch {
+        val release = CountDownLatch(1)
+        repeat(DATABASE_BLOCKERS) { database.queryExecutor.execute { release.await() } }
+        return release
     }
 
     @Test
@@ -215,6 +232,9 @@ class MainScreenReopenWhileRecordingTest {
             R.string.preset_5_min, R.string.preset_15_min, R.string.preset_1_hour, R.string.preset_all
         )
         const val TIMEOUT_MS = 30_000L
+
+        /** Well over the four threads of the executor Room uses by default. */
+        const val DATABASE_BLOCKERS = 16
 
         /** Longer than a slow launch and both waits together, so only a hung screen reaches it. */
         const val HOLD_LIMIT_MS = 90_000L
