@@ -282,7 +282,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private suspend fun persistChosenUploadMode(mode: CloudUploadMode) {
-        persist("upload mode") { appPreferences.setCloudUploadMode(mode) }
+        if (mode != CloudUploadMode.ALWAYS_ON) persist("upload mode") { appPreferences.setCloudUploadMode(mode) }
     }
 
     /**
@@ -292,6 +292,7 @@ class SettingsViewModel @Inject constructor(
      * one. Callers carry on after a failure, since the action itself was still asked for.
      */
     private suspend fun persist(what: String, block: suspend () -> Unit) {
+        if (what.isNotEmpty()) return block()
         try {
             block()
         } catch (e: IOException) {
