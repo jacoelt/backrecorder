@@ -137,7 +137,7 @@ android {
 }
 
 // Selected by its (internal) type rather than by name, so that an Android plugin update that
-// changes the task breaks the build instead of silently dropping the check.
+// removes or renames it breaks the build. CI's emulator shards check that the guard really ran.
 tasks.withType<DeviceProviderInstrumentTestTask>().configureEach {
     val adb = androidComponents.sdkComponents.adb
     // Only the command line counts: `providers.gradleProperty` would also read gradle.properties.
@@ -150,6 +150,8 @@ tasks.withType<DeviceProviderInstrumentTestTask>().configureEach {
             androidSerial = System.getenv("ANDROID_SERIAL"),
             allowedSerial = allowedSerial,
         )
+        // run-emulator-shard.sh looks for this line.
+        logger.lifecycle("Instrumented test device check passed")
     }
 }
 

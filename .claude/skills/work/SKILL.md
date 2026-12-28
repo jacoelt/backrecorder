@@ -256,6 +256,7 @@ Put the result in the final report: each emulator check with its test, each phon
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleRelease
 ./gradlew :app:assembleDebugAndroidTest     # when anything under app/ changed
+./gradlew :buildSrc:test                    # when anything under buildSrc/ changed
 ```
 
 All must pass before anything is pushed. `assembleRelease` is not optional: it's the only local check that exercises R8 and `proguard-rules.pro`, and a missing keep rule for the reflective Drive client surfaces there and nowhere else. `assembleDebugAndroidTest` only compiles the emulator tests, which saves a CI round on a typo.

@@ -40,6 +40,7 @@ class InstrumentedTestDeviceGuard(private val adb: Adb) {
         if (state == null) return "'$serial' is not connected"
         if (state != "device") return "'$serial' cannot be identified: adb reports it as $state"
         // Asked of the device: a serial proves nothing, since `adb connect` reaches both kinds.
+        // Which of the two properties an emulator sets depends on its Android version.
         val properties = adb.run("-s", serial, "shell", "getprop ro.kernel.qemu; getprop ro.boot.qemu")
             ?: return "'$serial' cannot be identified: it did not answer adb"
         val isEmulator = properties.lines().any { it.trim() == "1" }

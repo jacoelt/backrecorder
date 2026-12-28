@@ -19,6 +19,8 @@ class ProcessAdb(private val executable: File) : Adb {
             val process = ProcessBuilder(executable.path, *arguments)
                 .redirectOutput(output)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
+                // The Android plugin ignores this variable, and both must ask the same adb server.
+                .apply { environment().remove("ADB_SERVER_SOCKET") }
                 .start()
             if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
