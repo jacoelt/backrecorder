@@ -22,6 +22,7 @@ import com.backrecorderapp.domain.GateResult
 import com.backrecorderapp.domain.SubscriptionGate
 import com.backrecorderapp.service.RecordingService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import javax.inject.Inject
 
@@ -467,16 +469,26 @@ class SettingsViewModel @Inject constructor(
         startSyncEnablingUploads()
     }
 
+    /**
+     * Not cancellable: leaving Settings while the first write was still pending dropped the whole
+     * disconnect, and the account stayed connected without a word (#142).
+     */
     fun disconnectDrive() {
         viewModelScope.launch {
-            cloudSyncManager.stopSync()
-            // Recorded before signing out: the OAuth grant can survive sign-out, so if this write
-            // never lands the next launch would silently restore the account the user removed.
-            persist("Drive disconnect") { appPreferences.setDriveDisconnected(true) }
-            // Forgetting the pinned account is a write of its own, made after the session is dropped.
-            persist("Drive sign-out") { driveAuthManager.signOut() }
-            persist("upload mode on disconnect") {
-                appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
+            withContext(NonCancellable) {
+                cloudSyncManager.stopSync()
+                // Recorded before signing out: the OAuth grant can survive sign-out, so if this
+                // write never lands the next launch would silently restore the account the user
+                // removed.
+                persist("Drive disconnect") { appPreferences.setDriveDisconnected(true) }
+                // Before the sign-out too, which is what brings Connect back: written after it,
+                // this could land on top of the mode a quick reconnect had just turned on.
+                persist("upload mode on disconnect") {
+                    appPreferences.setCloudUploadMode(CloudUploadMode.OFF)
+                }
+                // Forgetting the pinned account is a write of its own, made after the session is
+                // dropped.
+                persist("Drive sign-out") { driveAuthManager.signOut() }
             }
         }
     }

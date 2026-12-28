@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
@@ -29,13 +31,17 @@ import com.backrecorderapp.data.cloud.FakeDriveAuthorizationClient
 import com.backrecorderapp.data.cloud.FakeDriveServer
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
+import com.backrecorderapp.di.AppPreferencesDataStore
 import com.backrecorderapp.testing.PreferenceSnapshot
 import com.backrecorderapp.testing.awaitUntil
 import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.createNotificationChannels
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +50,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
+import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -69,6 +76,7 @@ class DriveConnectFlowTest {
     @Inject lateinit var server: FakeDriveServer
     @Inject lateinit var driveAuthManager: DriveAuthManager
     @Inject lateinit var cloudSyncManager: CloudSyncManager
+    @Inject @AppPreferencesDataStore lateinit var store: DataStore<Preferences>
 
     private val preferences = PreferenceSnapshot()
 
@@ -182,6 +190,39 @@ class DriveConnectFlowTest {
         }
     }
 
+    private fun assertDisconnectedInSettings() {
+        awaitText(R.string.settings_drive_not_connected)
+        composeRule.onNodeWithText(string(R.string.settings_drive_connect)).assertIsEnabled()
+        awaitUploadModeShown(R.string.settings_cloud_off)
+        // The last thing a disconnect writes, so any failed write has raised its dialog by now.
+        runBlocking {
+            awaitUntil("the Drive account was never forgotten") {
+                appPreferences.driveAccountId.first() == null
+            }
+        }
+        assertNoDialog()
+    }
+
+    /** Runs [block] with every preference write queued, as on a slow disk. */
+    private fun whileStoreIsBusy(block: () -> Unit) = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val slowWrite = launch(Dispatchers.IO) {
+            store.updateData {
+                started.complete(Unit)
+                finish.await()
+                it
+            }
+        }
+        started.await()
+        try {
+            block()
+        } finally {
+            finish.complete(Unit)
+        }
+        slowWrite.join()
+    }
+
     private fun assertRevokedOnce() {
         composeRule.waitUntil("the revocation", 10_000) {
             driveAuthorization.revokedAccounts().isNotEmpty()
@@ -236,11 +277,7 @@ class DriveConnectFlowTest {
 
         tap(R.string.settings_drive_disconnect)
 
-        awaitText(R.string.settings_drive_not_connected)
-        composeRule.onNodeWithText(string(R.string.settings_drive_connect)).assertIsEnabled()
-        // Off is the last thing a disconnect writes, so any failed write has raised its dialog.
-        awaitUploadModeShown(R.string.settings_cloud_off)
-        assertNoDialog()
+        assertDisconnectedInSettings()
         assertRevokedOnce()
 
         // The fake still has its grant, so only the recorded disconnect stops the reopened
@@ -260,7 +297,7 @@ class DriveConnectFlowTest {
         try {
             tap(R.string.settings_drive_disconnect)
             composeRule.waitUntil("the revocation to start", 10_000) { revocation.reached }
-            awaitText(R.string.settings_drive_connect)
+            assertDisconnectedInSettings()
             val tokensBefore = driveAuthorization.issuedTokens()
 
             tap(R.string.settings_drive_connect)
@@ -283,28 +320,40 @@ class DriveConnectFlowTest {
         awaitText(R.string.settings_drive_connected)
     }
 
-    /**
-     * Opening Settings re-checks the grant under the lock a sign-out needs, so on a slow network
-     * the disconnect is still queued when the user leaves and its view model is cleared.
-     */
     @Test
     fun leavingRightAfterDisconnectStillDisconnects() {
         openSettings()
         connectFromSettings()
-        goBack()
-        val restore = driveAuthorization.holdAuthorizations()
-        try {
-            openSettings()
-            composeRule.waitUntil("the grant check to start", 10_000) { restore.reached }
 
+        whileStoreIsBusy {
             tap(R.string.settings_drive_disconnect)
             goBack()
-            openSettings()
-
-            awaitText(R.string.settings_drive_not_connected)
-            assertRevokedOnce()
-        } finally {
-            restore.release()
+            composeRule.waitUntil("Settings to be gone", 10_000) {
+                composeRule.onAllNodesWithText(string(R.string.settings_cloud_storage))
+                    .fetchSemanticsNodes().isEmpty()
+            }
         }
+
+        assertRevokedOnce()
+        openSettings()
+        assertDisconnectedInSettings()
+    }
+
+    @Test
+    fun disconnectingWhileGoogleIsUnreachableDisconnectsAndCanReconnect() {
+        openSettings()
+        connectFromSettings()
+        driveAuthorization.failure = IOException("no network")
+
+        tap(R.string.settings_drive_disconnect)
+
+        assertRevokedOnce()
+        assertDisconnectedInSettings()
+
+        driveAuthorization.failure = null
+        tap(R.string.settings_drive_connect)
+        awaitText(R.string.settings_drive_connected)
+        awaitUploadModeShown(R.string.settings_cloud_wifi_only)
+        assertNoDialog()
     }
 }

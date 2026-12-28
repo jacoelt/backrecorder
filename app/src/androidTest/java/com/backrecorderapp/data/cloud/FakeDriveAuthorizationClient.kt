@@ -36,7 +36,7 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
     @Volatile
     var grantedScopes: List<String> = listOf(DriveScopes.DRIVE_FILE)
 
-    /** When set, every `authorize` fails with it, as a network error would. */
+    /** When set, every call fails with it, as a network error would. */
     @Volatile
     var failure: Exception? = null
 
@@ -49,12 +49,9 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
     private var granted: Boolean = false
 
     @Volatile
-    private var authorizationHold: Hold? = null
-
-    @Volatile
     private var revocationHold: Hold? = null
 
-    /** Parks the calls that reach it until [release], as a slow Play Services would. */
+    /** Parks the calls that reach it until [release], as a Play Services that never answers. */
     class Hold {
         private val released = CompletableDeferred<Unit>()
 
@@ -72,10 +69,7 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
         }
     }
 
-    /** Every later `authorize` waits on the returned hold. Release it in a `finally`. */
-    fun holdAuthorizations(): Hold = Hold().also { authorizationHold = it }
-
-    /** Every later `revokeAccess` is recorded, then waits on the returned hold. */
+    /** Every later `revokeAccess` is recorded, then waits on the hold. Release it in a `finally`. */
     fun holdRevocations(): Hold = Hold().also { revocationHold = it }
 
     /** Gives the fake a grant, so the next `authorize` succeeds. */
@@ -104,14 +98,11 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
         grantedScopes = listOf(DriveScopes.DRIVE_FILE)
         failure = null
         granted = false
-        authorizationHold?.release()
-        authorizationHold = null
         revocationHold?.release()
         revocationHold = null
     }
 
     override suspend fun authorize(request: AuthorizationRequest): AuthorizationResult {
-        authorizationHold?.park()
         failure?.let { throw it }
         // The same shape an unreachable Play Services gives: DriveAuthManager reports Failed and
         // keeps the session it had, rather than claiming a grant nobody asked for.
@@ -131,6 +122,7 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
     override suspend fun revokeAccess(request: RevokeAccessRequest) {
         revoked += request.account?.name
         revocationHold?.park()
+        failure?.let { throw it }
     }
 
     override fun resultFromIntent(data: Intent): AuthorizationResult =
