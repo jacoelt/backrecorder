@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
 import com.backrecorderapp.data.preferences.AppPreferences
+import com.backrecorderapp.data.preferences.RecordingStopReason
 import com.backrecorderapp.testing.appContext
 import com.backrecorderapp.testing.cleanUpRule
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -36,8 +37,8 @@ import javax.inject.Inject
  * once and hide the settings lost by every existing install. So do not regenerate the asset to
  * make this test pass; a failure means the app needs a migration.
  *
- * It holds: disclaimer accepted, privacy step answered, diagnostics on, uploads always on,
- * keep-alive tip answered, last recording stopped by the user, and a made-up Drive account.
+ * It holds every key of that version, each with a value its fallback does not have, so that losing
+ * any of them shows. That makes the combination an unlikely one; the Drive account is made up.
  *
  * As in [UnreadablePreferencesLaunchTest], no preference may be read before the activity launches.
  */
@@ -79,10 +80,32 @@ class OlderVersionPreferencesLaunchTest {
         await(isSelected() and hasParent(hasText(string(R.string.settings_cloud_always))))
         await(isOn() and hasText(string(R.string.privacy_diagnostics)))
 
-        runBlocking {
-            assertEquals("1234567890", appPreferences.driveAccountId.first())
-            assertEquals("someone@example.com", appPreferences.driveAccountEmail.first())
-        }
+        assertEquals(
+            mapOf(
+                "drive_account_id" to "1234567890",
+                "drive_account_email" to "someone@example.com",
+                "drive_disconnected" to true,
+                "pending_recovery_folder" to "recovery_1",
+                "keep_alive_tip" to true,
+                "was_recording" to true,
+                "recording_stop_reason" to RecordingStopReason.USER,
+                "expiry_warning_posted" to true
+            ),
+            storedValuesTheScreensDoNotShow()
+        )
+    }
+
+    private fun storedValuesTheScreensDoNotShow(): Map<String, Any?> = runBlocking {
+        mapOf(
+            "drive_account_id" to appPreferences.driveAccountId.first(),
+            "drive_account_email" to appPreferences.driveAccountEmail.first(),
+            "drive_disconnected" to appPreferences.driveDisconnected.first(),
+            "pending_recovery_folder" to appPreferences.pendingRecoveryFolder.first(),
+            "keep_alive_tip" to appPreferences.keepAliveTipVisible.first(),
+            "was_recording" to appPreferences.wasRecordingBeforeShutdown.first(),
+            "recording_stop_reason" to appPreferences.recordingStopReason.first(),
+            "expiry_warning_posted" to appPreferences.expiryWarningPosted.first()
+        )
     }
 
     private fun await(matcher: SemanticsMatcher) =
