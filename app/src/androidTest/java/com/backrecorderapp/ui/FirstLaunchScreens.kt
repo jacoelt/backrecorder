@@ -94,6 +94,25 @@ internal object FirstLaunchScreens {
         )
     }
 
+    /** Taps Start on `MainScreen` and waits for the service. Both permissions must be held. */
+    fun startRecording(rule: MainComposeRule) {
+        val stopRecording = rule.activity.getString(R.string.stop_recording)
+        rule.onNodeWithText(rule.activity.getString(R.string.start_recording)).performClick()
+        rule.waitUntil(timeoutMillis = AWAIT_TIMEOUT_MS) {
+            rule.onAllNodesWithText(stopRecording).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /**
+     * Taps Stop and waits the service out, which also stops the orchestrator's `pm clear` racing a
+     * service that is still shutting down.
+     */
+    fun stopRecording(rule: MainComposeRule) {
+        rule.onNodeWithText(rule.activity.getString(R.string.stop_recording)).performClick()
+        rule.waitUntil(timeoutMillis = AWAIT_TIMEOUT_MS) { !RecordingService.isRunning.value }
+        awaitMainScreen(rule)
+    }
+
     fun assertNoDisclaimer(rule: MainComposeRule) {
         rule.onNodeWithText(rule.activity.getString(R.string.disclaimer_title)).assertDoesNotExist()
     }

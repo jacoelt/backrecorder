@@ -5,16 +5,19 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.UiDevice
 import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
 import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.data.preferences.AppPreferences
-import com.backrecorderapp.service.RecordingService
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
 import com.backrecorderapp.testing.PreferenceSnapshot
+import com.backrecorderapp.testing.appContext
+import com.backrecorderapp.testing.awaitUntil
 import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.clearRecordedState
 import com.backrecorderapp.testing.createNotificationChannels
@@ -23,7 +26,6 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -116,8 +118,46 @@ class FirstLaunchFlowTest {
 
         awaitAcceptancePersisted()
         assertOnlyDiagnosticsAllowed()
-        recordAndStop()
+        FirstLaunchScreens.startRecording(composeRule)
+        FirstLaunchScreens.stopRecording(composeRule)
         assertDisclaimerSurvivesRecreation()
+    }
+
+    /**
+     * Back on the main screen leaves the app: neither first-launch step, nor a second main screen,
+     * is waiting underneath (#213).
+     *
+     * "Left" is read off the activity's state, since Android 12 and later move the task to the
+     * background where older versions destroy the activity. Any screen left on the back stack would
+     * take the press instead and keep the activity resumed.
+     */
+    @Test
+    fun backAfterFirstLaunchLeavesTheAppAndReopeningShowsTheMainScreen() {
+        FirstLaunchScreens.acceptDisclaimer(composeRule)
+        FirstLaunchScreens.continueWithDefaultPrivacyChoices(composeRule)
+        FirstLaunchScreens.awaitIdleMainScreen(composeRule)
+
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        runBlocking {
+            awaitUntil("Back on the main screen did not leave the app") {
+                !composeRule.activityRule.scenario.state.isAtLeast(Lifecycle.State.STARTED)
+            }
+        }
+
+        val launcherTap = checkNotNull(
+            appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
+        )
+        appContext.startActivity(launcherTap)
+
+        // Through appContext: the rule's own activity is gone where Back destroys it. No root is
+        // required, or a relaunch slower than Compose's own 2 s wait for one would throw.
+        composeRule.waitUntil(timeoutMillis = FirstLaunchScreens.AWAIT_TIMEOUT_MS) {
+            composeRule.onAllNodesWithText(appContext.getString(R.string.start_recording))
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        listOf(R.string.disclaimer_title, R.string.privacy_title).forEach {
+            composeRule.onNodeWithText(appContext.getString(it)).assertDoesNotExist()
+        }
     }
 
     /**
@@ -140,25 +180,6 @@ class FirstLaunchFlowTest {
             }
         } catch (e: ComposeTimeoutException) {
             throw AssertionError("disclaimerAccepted was never persisted after accepting", e)
-        }
-    }
-
-    /** With both grants held, the idle controls must work without any dialog intervening. */
-    private fun recordAndStop() {
-        val stopRecording = composeRule.activity.getString(R.string.stop_recording)
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.start_recording))
-            .performClick()
-
-        composeRule.waitUntil(timeoutMillis = FirstLaunchScreens.AWAIT_TIMEOUT_MS) {
-            composeRule.onAllNodesWithText(stopRecording).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        composeRule.onNodeWithText(stopRecording).performClick()
-
-        // Waiting the service out keeps the stop half of the flow asserted, and stops the
-        // orchestrator's `pm clear` racing a service that is still shutting down.
-        composeRule.waitUntil(timeoutMillis = FirstLaunchScreens.AWAIT_TIMEOUT_MS) {
-            !RecordingService.isRunning.value
         }
     }
 
