@@ -20,6 +20,7 @@ import com.backrecorderapp.data.waveform.WaveformRepository
 import com.backrecorderapp.service.RecordingService
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
 import com.backrecorderapp.testing.BlockedFile
+import com.backrecorderapp.testing.POLL_INTERVAL_MS
 import com.backrecorderapp.testing.PreferenceSnapshot
 import com.backrecorderapp.testing.STATE_TIMEOUT_MS
 import com.backrecorderapp.testing.appContext
@@ -78,6 +79,10 @@ class FullBufferRecordingTest {
             runBlocking { stopRecordingAndSettle(recorderFactory) }
         } finally {
             recorderFactory.reset()
+            // Clearing row by row would take a transaction for each of the 2,000.
+            runBlocking {
+                database.withTransaction { segmentDao.getCompleteSegments().forEach { segmentDao.delete(it) } }
+            }
             clearRecordedState(segmentDao)
             runBlocking { preferences.restoreAll() }
         }
@@ -106,6 +111,7 @@ class FullBufferRecordingTest {
         val seeded = seedFullBuffer()
         val oldest = BlockedFile(File(seeded.first().waveformPath))
         val newest = BlockedFile(File(seeded.last().waveformPath))
+        var recordingSince = 0L
         val waveform = File(seeded[1].waveformPath).readBytes()
 
         oldest.use {
@@ -119,6 +125,7 @@ class FullBufferRecordingTest {
                     composeRule.onNodeWithText(string(R.string.start_recording)).performClick()
                     awaitOnScreen("the recording to start") { isShown(RECORDING) }
                     recorderFactory.awaitRecorder(index = 0)
+                    recordingSince = System.currentTimeMillis()
 
                     var kept = keptOf(seeded)
                     assertTrue("Starting to record left the excess audio in place", kept.size < seeded.size)
@@ -134,6 +141,7 @@ class FullBufferRecordingTest {
                     // has been through all of them.
                     oldest.release(waveform)
                     awaitOnScreen("the screen to read past the deleted files") { newest.isBeingRead() }
+                    assertFalse("The screen never got past the deleted files", newest.isReleased)
                     newest.release(waveform)
                     rotate()
                     assertStillRecording()
@@ -154,8 +162,13 @@ class FullBufferRecordingTest {
             "Only ${recorderFactory.startedCount()} segments were recorded over $rotations rotations",
             recorderFactory.startedCount() > rotations
         )
-        // Stopped first: a rotation on the service's own timer would delete under these checks.
+        // Stopped first, and clear of the service's own timer: a rotation would delete under these
+        // checks, and one cut short by the stop would leave its deletions half done.
         runBlocking {
+            val clearOfTimer = TIMER_MARGIN_MS..SegmentManager.SEGMENT_DURATION_MS - TIMER_MARGIN_MS
+            while ((System.currentTimeMillis() - recordingSince) % SegmentManager.SEGMENT_DURATION_MS !in clearOfTimer) {
+                delay(POLL_INTERVAL_MS)
+            }
             stopRecordingAndSettle(recorderFactory)
             // The recorder settles before its row is closed.
             awaitUntil("The last segment was never closed") { segmentDao.getIncompleteSegments().isEmpty() }
@@ -194,7 +207,7 @@ class FullBufferRecordingTest {
 
     /**
      * Exactly the buffer's 24 hours, then [EXCESS_SEGMENTS] too many. The oldest are short, so the
-     * half second each rotation records is enough to push at least one of them out.
+     * second each rotation records is enough to push at least one of them out.
      */
     private fun seedFullBuffer(): List<SegmentEntity> {
         val durations = List(EXCESS_SEGMENTS + SHORT_SEGMENTS) { SHORT_SEGMENT_MS } +
@@ -256,7 +269,8 @@ class FullBufferRecordingTest {
         const val FULL_MINUTES = 24 * 60 - 5
         const val EXCESS_SEGMENTS = 5
         const val ROTATIONS = 10
-        const val ROTATION_INTERVAL_MS = 600L
+        const val ROTATION_INTERVAL_MS = 1_000L
+        const val TIMER_MARGIN_MS = 5_000L
         const val REOPENINGS = 3
         const val TIMEOUT_MS = 30_000L
         const val HOLD_LIMIT_MS = 120_000L
