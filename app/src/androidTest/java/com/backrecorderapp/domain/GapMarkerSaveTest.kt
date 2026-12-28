@@ -68,6 +68,24 @@ class GapMarkerSaveTest {
     }
 
     @Test
+    fun aSaveAcrossTwoPausesHoldsAFullMarkerAtEach() = runBlocking {
+        val start = System.currentTimeMillis() - 3 * HOUR_MS
+        val sessions = List(3) { recordSegment(start + it * HOUR_MS) }
+
+        val saved = save(sessions.first().startTime, sessions.last().endTime)
+
+        val expectedUs = sessions.sumOf { durationUs(File(it.filePath)) } + 2 * markerDurationUs()
+        assertEquals(expectedUs.toDouble(), durationUs(saved).toDouble(), TOLERANCE_US.toDouble())
+
+        val tones = tonePitches(saved)
+        assertEquals("Expected three sessions with a fall and a rise between each: $tones", 7, tones.size)
+        for (fall in listOf(1, 4)) {
+            assertSweep(tones[fall], fromHz = 880.0, toHz = 440.0)
+            assertSweep(tones[fall + 1], fromHz = 440.0, toHz = 880.0)
+        }
+    }
+
+    @Test
     fun theMarkerFallsThenRisesInFull() {
         val tones = tonePitches(markerFile())
 
