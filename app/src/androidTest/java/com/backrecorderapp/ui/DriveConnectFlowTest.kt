@@ -33,6 +33,7 @@ import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
 import com.backrecorderapp.di.AppPreferencesDataStore
 import com.backrecorderapp.testing.PreferenceSnapshot
+import com.backrecorderapp.testing.STATE_TIMEOUT_MS
 import com.backrecorderapp.testing.awaitUntil
 import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.createNotificationChannels
@@ -54,8 +55,8 @@ import java.io.IOException
 import javax.inject.Inject
 
 /**
- * Connecting Drive from the settings screen (#102) and disconnecting it (#142), against the real Hilt graph with only the
- * Play Services grant and the Drive backend faked.
+ * Connecting Drive from the settings screen (#102) and disconnecting it (#142), against the real
+ * Hilt graph with only the Play Services grant and the Drive backend faked.
  *
  * What no JVM test reaches: that a tap on the real button drives the real `DriveAuthManager`
  * through its session lock and identity lookup and comes back with the row changed — the whole
@@ -156,7 +157,7 @@ class DriveConnectFlowTest {
         composeRule.onNodeWithContentDescription("Back").performClick()
     }
 
-    private fun awaitNode(matcher: SemanticsMatcher, timeoutMillis: Long = 30_000) {
+    private fun awaitNode(matcher: SemanticsMatcher, timeoutMillis: Long = STATE_TIMEOUT_MS) {
         composeRule.waitUntil("a node where ${matcher.description}", timeoutMillis) {
             composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }

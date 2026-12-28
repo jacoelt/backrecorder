@@ -470,8 +470,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Not cancellable: leaving Settings while the first write was still pending dropped the whole
-     * disconnect, and the account stayed connected without a word (#142).
+     * Not cancellable: leaving Settings while the first write is pending would silently drop the
+     * whole disconnect and leave the account connected (#142).
      */
     fun disconnectDrive() {
         viewModelScope.launch {
