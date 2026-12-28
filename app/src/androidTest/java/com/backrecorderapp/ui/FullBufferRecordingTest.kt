@@ -21,6 +21,7 @@ import com.backrecorderapp.service.RecordingService
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
 import com.backrecorderapp.testing.BlockedFile
 import com.backrecorderapp.testing.PreferenceSnapshot
+import com.backrecorderapp.testing.STATE_TIMEOUT_MS
 import com.backrecorderapp.testing.appContext
 import com.backrecorderapp.testing.awaitUntil
 import com.backrecorderapp.testing.cleanUpRule
@@ -31,6 +32,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,7 +47,8 @@ import javax.inject.Inject
  * Recording over a buffer that already holds its 24 hours, with the main screen open: every
  * rotation deletes the oldest audio while the screen may still be reading its waveforms (#262).
  *
- * A crash in the app ends the test process, so reaching the end is itself an assertion.
+ * A crash needs no assertion here: the compose rule fails the test for any exception the app's
+ * coroutines left uncaught.
  */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
@@ -194,8 +197,7 @@ class FullBufferRecordingTest {
      * half second each rotation records is enough to push at least one of them out.
      */
     private fun seedFullBuffer(): List<SegmentEntity> {
-        val shortMs = SegmentManager.SEGMENT_DURATION_MS / SHORT_SEGMENTS
-        val durations = List(EXCESS_SEGMENTS + SHORT_SEGMENTS) { shortMs } +
+        val durations = List(EXCESS_SEGMENTS + SHORT_SEGMENTS) { SHORT_SEGMENT_MS } +
             List(FULL_MINUTES) { SegmentManager.SEGMENT_DURATION_MS }
         var start = System.currentTimeMillis() - 1_000L - durations.sum()
         val segments = durations.map { duration ->
@@ -212,7 +214,7 @@ class FullBufferRecordingTest {
                 isComplete = true
             ).also { start += duration }
         }
-        // One transaction: 1,500 separate ones take longer than the rest of the test.
+        // One transaction: 2,000 separate ones take longer than the rest of the test.
         runBlocking { database.withTransaction { segments.forEach { segmentDao.insert(it) } } }
         return segments
     }
@@ -226,7 +228,8 @@ class FullBufferRecordingTest {
 
     private fun rotate() = runBlocking {
         delay(ROTATION_INTERVAL_MS)
-        RecordingService.flushCurrentSegment()
+        withTimeoutOrNull(STATE_TIMEOUT_MS) { RecordingService.flushCurrentSegment() }
+            ?: throw AssertionError("The rotation never completed")
     }
 
     private fun assertStillRecording() {
@@ -246,8 +249,11 @@ class FullBufferRecordingTest {
 
     private companion object {
         const val RECORDING = "Recording"
-        const val SHORT_SEGMENTS = 120
-        const val FULL_MINUTES = 24 * 60 - 1
+        const val SHORT_SEGMENT_MS = 500L
+
+        /** Five minutes of them: more than the test can record, even if the service's own timer rotates too. */
+        const val SHORT_SEGMENTS = 600
+        const val FULL_MINUTES = 24 * 60 - 5
         const val EXCESS_SEGMENTS = 5
         const val ROTATIONS = 10
         const val ROTATION_INTERVAL_MS = 600L
