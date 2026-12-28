@@ -121,25 +121,25 @@ class MainScreenReopenWhileRecordingTest {
 
         composeRule.mainClock.autoAdvance = false
         ActivityScenario.launch(MainActivity::class.java).use {
-            var framesWithStatus = 0
+            var framesBeforeSegments = 0
             val deadline = System.currentTimeMillis() + TIMEOUT_MS
-            while (!isShown(string(R.string.select_time_range))) {
+            do {
                 assertTrue(
-                    "The segments never reached the screen ($framesWithStatus frames had a status)",
+                    "The segments never reached the screen ($framesBeforeSegments frames had a status)",
                     System.currentTimeMillis() < deadline
                 )
                 composeRule.mainClock.advanceTimeByFrame()
-                val notRecording = isShown(NOT_RECORDING) || isShown(string(R.string.start_recording))
                 assertFalse(
-                    "Frame ${framesWithStatus + 1} of the reopened screen says it is not recording",
-                    notRecording
+                    "The reopened screen says it is not recording, after $framesBeforeSegments correct frames",
+                    isShown(FirstLaunchScreens.NOT_RECORDING) || isShown(string(R.string.start_recording))
                 )
-                if (isShown(RECORDING) && isShown(string(R.string.stop_recording))) framesWithStatus++
-            }
-            // Without a frame drawn ahead of the segments, the loop above proved nothing.
+                val segmentsShown = isShown(string(R.string.select_time_range))
+                val statusShown = isShown(RECORDING) && isShown(string(R.string.stop_recording))
+                if (statusShown && !segmentsShown) framesBeforeSegments++
+            } while (!segmentsShown)
             assertTrue(
                 "The status was only ever drawn together with the segments",
-                framesWithStatus > 0
+                framesBeforeSegments > 0
             )
         }
     }
@@ -214,13 +214,14 @@ class MainScreenReopenWhileRecordingTest {
 
     private companion object {
         const val RECORDING = "Recording"
-        const val NOT_RECORDING = "Not recording"
         const val SAVE_FAB = "Save Recording"
         val PRESETS = listOf(
             R.string.preset_5_min, R.string.preset_15_min, R.string.preset_1_hour, R.string.preset_all
         )
         const val TIMEOUT_MS = 30_000L
-        const val HOLD_LIMIT_MS = 30_000L
+
+        /** Longer than a slow launch and both waits together, so only a hung screen reaches it. */
+        const val HOLD_LIMIT_MS = 90_000L
         const val SEGMENT_MS = 20_000L
         const val WAVEFORM_SAMPLES = 100
         const val MIN_BARS = 40
