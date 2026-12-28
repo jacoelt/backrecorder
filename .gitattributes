@@ -24,3 +24,7 @@ distribution/contact/** text eol=lf
 
 # The Data safety declaration is submitted to Play as-is (#230).
 distribution/data-safety.csv text eol=lf
+
+# Settings files as older app versions wrote them. The format's 0x0A bytes would otherwise pass
+# for line ends, and an eol conversion would corrupt the file.
+*.preferences_pb binary
