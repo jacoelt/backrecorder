@@ -234,6 +234,49 @@ class SettingNotSavedFlowTest {
         assertNoDialog()
     }
 
+    @Test
+    fun connectingWithUnsavedChangesIsReportedAndStillConnects() {
+        openSettingsAfterARecordedDisconnect()
+
+        store.refuseWrites = true
+        tap(R.string.settings_drive_connect)
+
+        awaitText(R.string.settings_drive_connected)
+        awaitNotSavedDialog()
+    }
+
+    @Test
+    fun turningUploadsOnWithUnsavedChangesIsReportedAndStillConnects() {
+        openSettingsAfterARecordedDisconnect()
+
+        store.refuseWrites = true
+        tap(R.string.settings_cloud_always)
+
+        awaitText(R.string.settings_drive_connected)
+        awaitNotSavedDialog()
+    }
+
+    @Test
+    fun anApprovedConsentStillConnectsWhenTheAccountCannotBeSaved() {
+        driveAuthorization.requireConsent()
+        openSettingsAfterARecordedDisconnect()
+
+        store.refuseWrites = true
+        tap(R.string.settings_drive_connect)
+
+        awaitText(R.string.settings_drive_connected)
+        awaitNotSavedDialog()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(string(R.string.settings_drive_sign_in_failed))
+            .assertCountEquals(0)
+        check(pinnedAccount() == null) { "The account was saved, so no write was refused" }
+    }
+
+    private fun awaitNotSavedDialog() {
+        awaitText(R.string.settings_not_saved)
+        composeRule.onNodeWithText(string(R.string.settings_not_saved)).assertIsDisplayed()
+    }
+
     private fun pinnedAccount(): String? = runBlocking { appPreferences.driveAccountId.first() }
 
     private fun awaitPinnedAccount(accountId: String) =
@@ -241,19 +284,33 @@ class SettingNotSavedFlowTest {
 
     private fun string(id: Int) = composeRule.activity.getString(id)
 
+    // While the consent screen covers the app there is no Compose root, and requiring one fails
+    // after 2 s rather than at this timeout.
     private fun awaitText(id: Int) = composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) {
-        composeRule.onAllNodesWithText(string(id)).fetchSemanticsNodes().isNotEmpty()
+        composeRule.onAllNodesWithText(string(id))
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    }
+
+    /** A recorded disconnect is what keeps Settings from connecting Drive as it opens. */
+    private fun openSettingsAfterARecordedDisconnect() {
+        runBlocking { appPreferences.setDriveDisconnected(true) }
+        openSettings()
+        awaitText(R.string.settings_drive_not_connected)
     }
 
     private fun openSettingsWithDriveConnected() {
+        openSettings()
+        // Waited for before returning: adopting the grant pins the account, which is a write of its
+        // own and must land before writes start being refused.
+        awaitText(R.string.settings_drive_connected)
+    }
+
+    private fun openSettings() {
         composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) {
             composeRule.onAllNodesWithContentDescription("Settings")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        // Waited for in every test: adopting the grant pins the account, which is a write of its
-        // own and must land before writes start being refused.
-        awaitText(R.string.settings_drive_connected)
     }
 
     private fun tap(id: Int) {
