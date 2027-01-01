@@ -110,6 +110,15 @@ class PrivacyStepTest {
         FirstLaunchScreens.awaitPrivacyStep(composeRule)
     }
 
+    @Test
+    fun aNotificationTapDoesNotSkipTheStep() {
+        FirstLaunchScreens.awaitPrivacyStep(composeRule)
+
+        NotificationTaps.tapAndAwaitDelivery(composeRule)
+
+        FirstLaunchScreens.awaitPrivacyStep(composeRule)
+    }
+
     private fun diagnosticsSwitch() = switchTitled(R.string.privacy_diagnostics)
 
     private fun switchTitled(title: Int) =

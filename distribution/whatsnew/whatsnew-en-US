@@ -3,8 +3,9 @@
 - Selections survive interruptions; saves don't stall.
 - Handles work at edges and pauses.
 - A live "15 min" stays 15 min and free.
-- After a stop, 24h kept up to 3 days, with a warning; gaps show.
-- After a restart, resume in a tap.
+- A stop keeps 24h up to 3 days, with a warning; gaps show.
+- Resume in a tap after restart.
+- Notifications open the main screen.
 - No marketing tracking.
 - Settings: privacy policy, unsaved-change warning.
-- Drive: new audio uploads first, switch account, disconnect fix, failure alerts, retries.
+- Drive: new audio first, switch account, disconnect fix, failure alerts, retries.

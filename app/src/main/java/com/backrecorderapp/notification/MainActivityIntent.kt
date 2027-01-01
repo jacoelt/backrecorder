@@ -26,8 +26,14 @@ internal const val MAIN_ACTIVITY_CONTENT_FLAGS =
 /** Opens the app with the audio about to be deleted selected (#239). */
 const val ACTION_SELECT_EXPIRING_AUDIO = "com.backrecorderapp.SELECT_EXPIRING_AUDIO"
 
+/** Takes the user to the main screen from whichever one they left open (#190). */
+internal const val EXTRA_SHOW_MAIN_SCREEN = "com.backrecorderapp.SHOW_MAIN_SCREEN"
+
 internal fun mainActivityIntent(context: Context, action: String? = null): Intent =
-    Intent(context, MainActivity::class.java).addFlags(MAIN_ACTIVITY_CONTENT_FLAGS).setAction(action)
+    Intent(context, MainActivity::class.java)
+        .addFlags(MAIN_ACTIVITY_CONTENT_FLAGS)
+        .setAction(action)
+        .putExtra(EXTRA_SHOW_MAIN_SCREEN, true)
 
 /**
  * [requestCode] only has to keep a notification's intent from colliding with a different one the
