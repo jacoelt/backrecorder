@@ -227,6 +227,41 @@ class MainViewModelGapTest {
     }
 
     @Test
+    fun `a start dragged to the live edge just after a pause keeps a minute and follows across it`() = runTest {
+        val liveStart = System.currentTimeMillis() - 20_000
+        val live = segment("live", liveStart, 0L, isComplete = false)
+        segments.value = session("a", firstStart, 20) + live
+        isRunning.value = true
+        val viewModel = openScreen()
+        liveWaveform.publish("live", listOf(0.5f))
+        advanceUntilIdle()
+        viewModel.selectWholeBuffer()
+
+        viewModel.updateSelectionStart(viewModel.uiState.value.bufferEndTime)
+
+        val dragged = viewModel.uiState.value
+        val liveAudio = dragged.selectionEndTime - liveStart
+        assertEquals(firstEnd - (minute - liveAudio), dragged.selectionStartTime)
+        assertTrue(dragged.selectionFollowsLive)
+
+        // The edge is moved by closing the row, as a rotation's in-between emission does.
+        fun moveEdgeTo(liveMs: Long) {
+            segments.value = segments.value.dropLast(1) +
+                live.copy(endTime = liveStart + liveMs, durationMs = liveMs, isComplete = true)
+            advanceUntilIdle()
+        }
+
+        moveEdgeTo(liveMs = minute - 1_000)
+        assertEquals(firstEnd - 1_000, viewModel.uiState.value.selectionStartTime)
+
+        moveEdgeTo(liveMs = minute)
+        val following = viewModel.uiState.value
+        assertEquals(liveStart, following.selectionStartTime)
+        assertEquals(liveStart + minute, following.selectionEndTime)
+        assertTrue(following.selectionFollowsLive)
+    }
+
+    @Test
     fun `the expiry banner appears inside the last 12 hours and Select it selects exactly that audio`() = runTest {
         val old = session("old", System.currentTimeMillis() - 65 * hour, 30)
         segments.value = old + session("recent", System.currentTimeMillis() - 2 * hour, 10)
