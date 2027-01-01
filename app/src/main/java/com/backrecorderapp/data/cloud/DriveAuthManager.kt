@@ -145,6 +145,9 @@ class DriveAuthManager @Inject constructor(
     @Volatile
     private var pinLoaded = false
 
+    /** Not on disk yet: the next adoption whose identity lookup answers writes the pin again. */
+    private var pinUnsaved = false
+
     private val _isAuthorized = MutableStateFlow(false)
 
     /** Whether Drive uploads are currently authorized. */
@@ -263,6 +266,9 @@ class DriveAuthManager @Inject constructor(
      * Returns without waiting for Google: the revocation is a network call, and a caller scoped
      * to a screen must neither stall on it nor cancel it by leaving. The rest is not cancellable
      * either, the wait for the lock included: a slow restore can hold it for tens of seconds.
+     *
+     * @throws IOException when the forgotten pin could not be saved. This process is signed out
+     * all the same; the stored pin is the old account's until a later connect saves its own.
      */
     suspend fun signOut() = withContext(NonCancellable) {
         sessionMutex.withLock {
@@ -272,10 +278,11 @@ class DriveAuthManager @Inject constructor(
             if (hasGrantToRevoke) {
                 revocation = applicationScope.launch { revokeGrant(email) }
             }
-            appPreferences.setDriveAccount(null, null)
             pinnedAccountId = null
             pinnedEmail = null
             pinLoaded = true
+            pinUnsaved = false
+            appPreferences.setDriveAccount(null, null)
         }
     }
 
@@ -404,14 +411,30 @@ class DriveAuthManager @Inject constructor(
             return false
         }
 
-        if (pinned == null || pinnedEmail != identity.email) {
-            // Either the first connect, or the same account under a changed address. Pinning on
-            // the id and refreshing the address keeps a renamed account working.
-            appPreferences.setDriveAccount(identity.accountId, identity.email)
-            pinnedAccountId = identity.accountId
-            pinnedEmail = identity.email
+        if (pinned == null || pinnedEmail != identity.email || pinUnsaved) {
+            // The first connect, a pin still to be saved, or the same account under a changed
+            // address: pinning on the id and refreshing the address keeps a renamed one working.
+            pin(identity)
         }
         return true
+    }
+
+    /**
+     * Pins [identity] for this process even when it cannot be saved (#270): a full disk is no
+     * reason to refuse a working grant, and an unpinned session could drift to another account.
+     *
+     * Caller must hold [sessionMutex].
+     */
+    private suspend fun pin(identity: DriveAccountIdentity) {
+        pinnedAccountId = identity.accountId
+        pinnedEmail = identity.email
+        pinUnsaved = true
+        try {
+            appPreferences.setDriveAccount(identity.accountId, identity.email)
+            pinUnsaved = false
+        } catch (e: IOException) {
+            Log.w(TAG, "Could not save the Drive account pin", e)
+        }
     }
 
     /**
@@ -522,8 +545,7 @@ class DriveAuthManager @Inject constructor(
     ) {
         applicationScope.launch {
             // Guarded because this scope has a SupervisorJob and no exception handler: an
-            // uncaught throw here - setDriveAccount is a DataStore write, which throws on an
-            // unreadable file - takes the whole process down, from work the user never started.
+            // uncaught throw here takes the whole process down, from work the user never started.
             try {
                 val identity = lookup.await()
                 sessionMutex.withLock {
@@ -532,9 +554,7 @@ class DriveAuthManager @Inject constructor(
                     if (identity == null || pinnedAccountId != null || cachedToken != token) {
                         return@withLock
                     }
-                    appPreferences.setDriveAccount(identity.accountId, identity.email)
-                    pinnedAccountId = identity.accountId
-                    pinnedEmail = identity.email
+                    pin(identity)
                 }
             } catch (e: CancellationException) {
                 throw e

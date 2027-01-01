@@ -193,6 +193,52 @@ class SettingNotSavedFlowTest {
         }
     }
 
+    @Test
+    fun openingSettingsConnectsWhenTheAccountCannotBeSavedAndSavesItNextTime() {
+        store.refuseWrites = true
+        openSettingsWithDriveConnected()
+        composeRule.waitForIdle()
+        assertNoDialog()
+        check(pinnedAccount() == null) { "The account was saved, so no write was refused" }
+
+        store.refuseWrites = false
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        openSettingsWithDriveConnected()
+
+        awaitPinnedAccount(FakeDriveServer.DEFAULT_ACCOUNT_ID)
+    }
+
+    @Test
+    fun anotherAccountConnectsAfterADisconnectThatCouldNotBeSaved() {
+        openSettingsWithDriveConnected()
+        awaitPinnedAccount(FakeDriveServer.DEFAULT_ACCOUNT_ID)
+
+        store.refuseWrites = true
+        tap(R.string.settings_drive_disconnect)
+        awaitText(R.string.settings_drive_not_connected)
+        awaitText(R.string.settings_not_saved)
+        composeRule.onNodeWithText(string(R.string.ok)).performClick()
+        composeRule.waitForIdle()
+        assertNoDialog()
+        check(pinnedAccount() == FakeDriveServer.DEFAULT_ACCOUNT_ID) {
+            "The old account was forgotten on disk, so no write was refused"
+        }
+
+        store.refuseWrites = false
+        server.switchAccount("fake-account-2", "second@example.com")
+        tap(R.string.settings_drive_connect)
+
+        awaitText(R.string.settings_drive_connected)
+        awaitPinnedAccount("fake-account-2")
+        composeRule.waitForIdle()
+        assertNoDialog()
+    }
+
+    private fun pinnedAccount(): String? = runBlocking { appPreferences.driveAccountId.first() }
+
+    private fun awaitPinnedAccount(accountId: String) =
+        composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) { pinnedAccount() == accountId }
+
     private fun string(id: Int) = composeRule.activity.getString(id)
 
     private fun awaitText(id: Int) = composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) {
