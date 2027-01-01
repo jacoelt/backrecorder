@@ -112,7 +112,7 @@ class FakeDriveServer @Inject constructor() {
     private var failNextUploadResponse: Boolean = false
 
     @Volatile
-    private var failNextUploadBeforeStoring: Boolean = false
+    private var beforeRefusingNextUpload: (() -> Unit)? = null
 
     @Volatile
     private var storageFull: Boolean = false
@@ -207,7 +207,7 @@ class FakeDriveServer @Inject constructor() {
         revoked.clear()
         uploadSessions.clear()
         failNextUploadResponse = false
-        failNextUploadBeforeStoring = false
+        beforeRefusingNextUpload = null
         storageFull = false
         unansweredReachabilityChecks.set(0)
         accountId = DEFAULT_ACCOUNT_ID
@@ -243,10 +243,11 @@ class FakeDriveServer @Inject constructor() {
      * its own to find. It is what tells a probe that asks "is there a file like this?" apart from
      * one that asks "is there the file *I* uploaded?" - only the former matches here, wrongly.
      *
-     * One-shot, so the attempt after it can succeed.
+     * One-shot, so the attempt after it can succeed. [beforeAnswering] runs while the client is
+     * still waiting for the failure, so what it changes is in place before the client can react.
      */
-    fun failNextUploadBeforeStoring() {
-        failNextUploadBeforeStoring = true
+    fun failNextUploadBeforeStoring(beforeAnswering: () -> Unit = {}) {
+        beforeRefusingNextUpload = beforeAnswering
     }
 
     /**
@@ -478,8 +479,9 @@ class FakeDriveServer @Inject constructor() {
     }
 
     private fun refusedBeforeStoring(): Response? {
-        if (!failNextUploadBeforeStoring) return null
-        failNextUploadBeforeStoring = false
+        val beforeAnswering = beforeRefusingNextUpload ?: return null
+        beforeRefusingNextUpload = null
+        beforeAnswering()
         return Response(500, error(500, "the upload never reached Drive"))
     }
 
