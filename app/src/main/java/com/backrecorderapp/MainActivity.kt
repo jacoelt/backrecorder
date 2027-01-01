@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         // Recents relaunches a dead task with the intent that started it, long after the tap.
         val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (fromHistory) return
-        if (intent?.getBooleanExtra(EXTRA_SHOW_MAIN_SCREEN, false) == true) mainScreenRequest.request()
+        if (intent?.asksForMainScreen() == true) mainScreenRequest.request()
         when (intent?.action) {
             ACTION_SELECT_EXPIRING_AUDIO -> expiringAudioRequest.request()
             ACTION_RESUME_RECORDING -> {
@@ -63,6 +63,14 @@ class MainActivity : ComponentActivity() {
                 resumeRecordingRequest.request()
             }
         }
+    }
+
+    // This activity is exported, and reading one extra can unparcel them all: another app's intent
+    // holding a class this one does not know must not take the process, and a recording, with it.
+    private fun Intent.asksForMainScreen(): Boolean = try {
+        getBooleanExtra(EXTRA_SHOW_MAIN_SCREEN, false)
+    } catch (e: RuntimeException) {
+        false
     }
 
     // A subscription changed in the Play Store is invisible to a process that already resolved

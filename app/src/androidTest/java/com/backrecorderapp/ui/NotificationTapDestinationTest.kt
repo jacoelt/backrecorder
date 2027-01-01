@@ -106,7 +106,10 @@ class NotificationTapDestinationTest {
         runBlocking { awaitRecordingService(running = true) }
         openSettings()
 
-        tapNotificationTitled(R.string.notification_recording_title)
+        NotificationTaps.tapAndAwaitDelivery(
+            composeRule,
+            NotificationTaps.awaitPosted(string(R.string.notification_recording_title)).contentIntent
+        )
 
         awaitText(string(R.string.stop_recording))
         awaitGone(string(R.string.settings_cloud_storage))
@@ -136,14 +139,27 @@ class NotificationTapDestinationTest {
         awaitGone(string(R.string.settings_cloud_storage))
     }
 
+    @Test
+    fun everyTapIsHonouredNotOnlyTheFirst() {
+        repeat(2) {
+            openSettings()
+
+            NotificationTaps.tapAndAwaitDelivery(composeRule)
+
+            FirstLaunchScreens.awaitMainScreen(composeRule)
+            awaitGone(string(R.string.settings_cloud_storage))
+        }
+    }
+
     /** The message is only ever shown on the main screen, so in Settings it has to wait for it. */
     @Test
     fun tappingASaveFailureInSettingsShowsItsMessage() {
         openSettings()
         failASave()
+        val notice = NotificationTaps.awaitPosted(string(R.string.save_failed_title))
         composeRule.onNodeWithText(NOTHING_RECORDED).assertDoesNotExist()
 
-        tapNotificationTitled(R.string.save_failed_title)
+        NotificationTaps.tapAndAwaitDelivery(composeRule, notice.contentIntent)
 
         awaitText(NOTHING_RECORDED)
         FirstLaunchScreens.awaitMainScreen(composeRule)
@@ -183,11 +199,6 @@ class NotificationTapDestinationTest {
         awaitText(string(shows))
         awaitGone(string(row))
     }
-
-    private fun tapNotificationTitled(title: Int) = NotificationTaps.tapAndAwaitDelivery(
-        composeRule,
-        NotificationTaps.awaitPosted(string(title)).contentIntent
-    )
 
     private fun awaitText(text: String) =
         composeRule.waitUntil("\"$text\" to be shown", FirstLaunchScreens.AWAIT_TIMEOUT_MS) {
