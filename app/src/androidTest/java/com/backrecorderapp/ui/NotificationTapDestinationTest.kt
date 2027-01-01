@@ -310,11 +310,11 @@ class NotificationTapDestinationTest {
 
         repeat(2) {
             composeRule.onNodeWithContentDescription("Save Recording").performClick()
-            assertTrue("Save did not open the file picker", SavePicker.awaitOpen(device))
+            SavePicker.awaitOpen(device, composeRule)
 
             NotificationTaps.tapAndAwaitDelivery(composeRule)
 
-            assertTrue("The tap left the picker open", SavePicker.awaitClosed(device))
+            SavePicker.awaitClosed(device, composeRule)
             awaitResumed()
             FirstLaunchScreens.awaitMainScreen(composeRule)
         }

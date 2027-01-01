@@ -91,13 +91,23 @@ internal object SystemNotifications {
     }
 }
 
-/** The system's "save as" screen, whose package differs between AOSP and Google images. */
+/**
+ * The system's "save as" screen, whose package differs between AOSP and Google images.
+ *
+ * Waited for through [MainComposeRule], never UI Automator's own wait: a composition opens the
+ * picker, and under test a composition only moves while its rule is the one waiting.
+ */
 internal object SavePicker {
 
     private val WINDOW = By.pkg(Pattern.compile(".*\\.documentsui")).depth(0)
-    private const val TIMEOUT_MS = 30_000L
 
-    fun awaitOpen(device: UiDevice): Boolean = device.wait(Until.hasObject(WINDOW), TIMEOUT_MS) == true
+    fun awaitOpen(device: UiDevice, rule: MainComposeRule) =
+        rule.waitUntil("the file picker to open", FirstLaunchScreens.AWAIT_TIMEOUT_MS) {
+            device.hasObject(WINDOW)
+        }
 
-    fun awaitClosed(device: UiDevice): Boolean = device.wait(Until.gone(WINDOW), TIMEOUT_MS) == true
+    fun awaitClosed(device: UiDevice, rule: MainComposeRule) =
+        rule.waitUntil("the file picker to close", FirstLaunchScreens.AWAIT_TIMEOUT_MS) {
+            !device.hasObject(WINDOW)
+        }
 }
