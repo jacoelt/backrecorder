@@ -59,6 +59,7 @@ class DriveAuthManagerTest {
     fun setup() {
         mockkStatic(Log::class)
         every { Log.w(any(), any<String>()) } returns 0
+        every { Log.w(any(), any<String>(), any()) } returns 0
         every { Log.e(any(), any<String>(), any()) } returns 0
 
         // elapsedRealtime backs the token TTL and is a real Android static.
@@ -411,6 +412,89 @@ class DriveAuthManagerTest {
         // Keeping the pin would make every future connect an AccountMismatch, permanently
         // locking the user out of switching accounts.
         coVerify { preferences.setDriveAccount(null, null) }
+    }
+
+    // --- Pin writes on a full disk (#270) ------------------------------------------------------
+
+    private fun pinWritesFail() {
+        coEvery { preferences.setDriveAccount(any(), any()) } throws
+            IOException("No space left on device")
+    }
+
+    @Test
+    fun `a first connect whose pin cannot be saved still connects and pins this process`() =
+        runTest {
+            val request = slot<AuthorizationRequest>()
+            coEvery { client.authorize(capture(request)) } returns grant()
+            pinWritesFail()
+            val auth = newManager(resolver = resolverFor(DriveAccountIdentity("acct-1", "a@x.com")))
+
+            assertEquals(DriveAuthManager.AuthorizationOutcome.Authorized, auth.authorize())
+            assertTrue(auth.isAuthorized.value)
+
+            auth.authorize()
+            assertNotNull("an unsaved pin must still guard requests", request.captured.account)
+        }
+
+    @Test
+    fun `a pin that could not be saved is saved by the next adoption, then left alone`() = runTest {
+        answersWith(grant())
+        pinWritesFail()
+        val auth = newManager(resolver = resolverFor(DriveAccountIdentity("acct-1", "a@x.com")))
+        auth.authorize()
+
+        coEvery { preferences.setDriveAccount(any(), any()) } returns Unit
+        auth.authorize()
+        auth.authorize()
+
+        coVerify(exactly = 2) { preferences.setDriveAccount("acct-1", "a@x.com") }
+    }
+
+    @Test
+    fun `a renamed account whose new address cannot be saved stays connected`() = runTest {
+        answersWith(grant())
+        pinWritesFail()
+        val auth = newManager(
+            resolver = resolverFor(DriveAccountIdentity("acct-1", "renamed@x.com")),
+            pinnedAccountId = "acct-1",
+            pinnedEmail = "a@x.com"
+        )
+
+        assertEquals(DriveAuthManager.AuthorizationOutcome.Authorized, auth.authorize())
+    }
+
+    @Test
+    fun `an approved consent is kept when its pin cannot be saved`() = runTest {
+        every { client.resultFromIntent(any()) } returns grant()
+        pinWritesFail()
+        val auth = newManager(resolver = resolverFor(DriveAccountIdentity("acct-1", "a@x.com")))
+
+        assertEquals(
+            DriveAuthManager.AuthorizationOutcome.Authorized,
+            auth.handleAuthorizationResult(mockk(relaxed = true))
+        )
+        assertTrue(auth.isAuthorized.value)
+    }
+
+    @Test
+    fun `a sign-out that cannot be saved still forgets the account, and reports it`() = runTest {
+        val request = slot<AuthorizationRequest>()
+        coEvery { client.authorize(capture(request)) } returns grant()
+        var identity = DriveAccountIdentity("acct-1", "a@x.com")
+        val resolver = object : DriveAccountIdentityResolver {
+            override suspend fun resolve(accessToken: String) = identity
+        }
+        val auth = newManager(resolver, pinnedAccountId = "acct-1", pinnedEmail = "a@x.com")
+        auth.authorize()
+        pinWritesFail()
+
+        assertTrue(runCatching { auth.signOut() }.exceptionOrNull() is IOException)
+        assertFalse(auth.isAuthorized.value)
+        assertNull(auth.drive)
+
+        identity = DriveAccountIdentity("acct-2", "b@x.com")
+        assertEquals(DriveAuthManager.AuthorizationOutcome.Authorized, auth.authorize())
+        assertNull("the next connect must not ask for the old account", request.captured.account)
     }
 
     // --- Revoking the grant on an explicit disconnect ----------------------------------------

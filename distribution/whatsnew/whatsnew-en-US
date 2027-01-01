@@ -1,11 +1,11 @@
-- Fixed a recording crash.
+- Fixed crashes: recording, full storage.
 - Opens faster, even with bad settings; shows if recording.
 - Selections survive interruptions; saves don't stall.
-- Handles work at edges and pauses.
+- Handles work at edges, pauses.
 - Live "15 min" stays 15 min and free.
-- A stop keeps 24h up to 3 days, and warns; gaps show.
+- A stop keeps 24h up to 3 days, warns; gaps show.
 - Resume in a tap after restart.
-- Notifications open the main screen.
+- Notifications open main screen.
 - No marketing tracking.
 - Settings: privacy policy, unsaved warning.
 - Drive: new audio first, switch account, disconnect fix, failure alerts, retries.
