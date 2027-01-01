@@ -1,13 +1,14 @@
 package com.backrecorderapp.ui
 
 import android.app.KeyguardManager
+import android.os.SystemClock
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import com.backrecorderapp.testing.POLL_INTERVAL_MS
 import com.backrecorderapp.testing.appContext
 import com.backrecorderapp.testing.awaitUntil
-import com.backrecorderapp.testing.POLL_INTERVAL_MS
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,17 +19,33 @@ import java.util.regex.Pattern
 internal object SystemNotifications {
 
     private const val SYSTEM_UI = "com.android.systemui"
-    private const val ROW_TIMEOUT_MS = 20_000L
+
+    /** Well inside the limit `HiltTestRunner` puts on a test, which would skip the unlocking. */
+    private const val TAP_TIMEOUT_MS = 45_000L
+    private const val IDLE_TIMEOUT_MS = 2_000L
+    private const val ROW_TIMEOUT_MS = 10_000L
     private const val DELIVERY_TIMEOUT_MS = 5_000L
 
-    /** A tap that lands while the shade or the lock screen is still moving is lost. */
-    private const val MAX_TAPS = 4
+    /** Opens the shade and taps the notification titled [title] in it. */
+    fun tapInShade(device: UiDevice, rule: MainComposeRule, title: String) = try {
+        tap(device, rule, title, reveal = { device.openNotification() })
+    } finally {
+        device.executeShellCommand("cmd statusbar collapse")
+    }
 
-    /** Taps the notification titled [title], and returns once the running activity has its intent. */
-    fun tap(device: UiDevice, rule: MainComposeRule, title: String) {
+    fun tapOnLockScreen(device: UiDevice, rule: MainComposeRule, title: String) =
+        tap(device, rule, title, reveal = { device.wakeUp() })
+
+    /**
+     * Returns once the running activity has the notification's intent. Repeated, because a tap that
+     * lands while the shade or the lock screen is still moving is lost.
+     */
+    private fun tap(device: UiDevice, rule: MainComposeRule, title: String, reveal: () -> Unit) {
         val delivered = NotificationTaps.watchDelivery(rule)
-        repeat(MAX_TAPS) {
-            device.waitForIdle()
+        val deadline = SystemClock.elapsedRealtime() + TAP_TIMEOUT_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            reveal()
+            device.waitForIdle(IDLE_TIMEOUT_MS)
             val row = device.wait(Until.findObject(By.text(title).pkg(SYSTEM_UI)), ROW_TIMEOUT_MS)
             try {
                 row?.click()
@@ -52,8 +69,12 @@ internal object SystemNotifications {
         } finally {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
-            awaitUnlocked()
-            device.executeShellCommand("locksettings set-disabled $lockScreenDisabled")
+            try {
+                awaitUnlocked()
+            } finally {
+                // Outlives this test's process, and would lock out the ones after it.
+                device.executeShellCommand("locksettings set-disabled $lockScreenDisabled")
+            }
         }
     }
 

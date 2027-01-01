@@ -295,7 +295,7 @@ class NotificationTapDestinationTest {
 
         repeat(2) { NotificationTaps.tapAndAwaitDelivery(composeRule, recordingNotice) }
 
-        // A rotation closes one recorder before it opens the next, so two open at once is never one.
+        // A rotation closes one recorder before it opens the next, so two open means a second one.
         assertNeverWithin(WATCH_MS, "A tap changed the selection or opened a second recorder") {
             val started = recorderFactory.startedCount()
             started - recorderFactory.finalizedCount() > 1 || !isShown(selected(CHOSEN_SELECTION_MS))
@@ -307,14 +307,17 @@ class NotificationTapDestinationTest {
     fun aTapClosesTheSavePickerAndSaveStillWorks() {
         seedSession(System.currentTimeMillis(), RECENT_MS)
         awaitText(selected(DEFAULT_SELECTION_MS))
-        openSavePicker()
 
-        NotificationTaps.tapAndAwaitDelivery(composeRule)
+        repeat(2) {
+            composeRule.onNodeWithContentDescription("Save Recording").performClick()
+            assertTrue("Save did not open the file picker", SavePicker.awaitOpen(device))
 
-        assertTrue("The tap left the picker open", SavePicker.awaitClosed(device))
-        awaitResumed()
-        FirstLaunchScreens.awaitMainScreen(composeRule)
-        openSavePicker()
+            NotificationTaps.tapAndAwaitDelivery(composeRule)
+
+            assertTrue("The tap left the picker open", SavePicker.awaitClosed(device))
+            awaitResumed()
+            FirstLaunchScreens.awaitMainScreen(composeRule)
+        }
     }
 
     @Test
@@ -323,8 +326,7 @@ class NotificationTapDestinationTest {
         notifyRecordingInterruptedByReboot(appContext)
         NotificationTaps.awaitPosted(string(R.string.recording_interrupted_title))
 
-        device.openNotification()
-        SystemNotifications.tap(device, composeRule, string(R.string.recording_interrupted_title))
+        SystemNotifications.tapInShade(device, composeRule, string(R.string.recording_interrupted_title))
 
         FirstLaunchScreens.awaitMainScreen(composeRule)
         awaitGone(string(R.string.settings_cloud_storage))
@@ -337,18 +339,13 @@ class NotificationTapDestinationTest {
         NotificationTaps.awaitPosted(string(R.string.recording_interrupted_title))
 
         SystemNotifications.whileLocked(device) {
-            SystemNotifications.tap(device, composeRule, string(R.string.recording_interrupted_title))
+            SystemNotifications.tapOnLockScreen(device, composeRule, string(R.string.recording_interrupted_title))
             SystemNotifications.awaitUnlocked()
         }
 
         awaitResumed()
         FirstLaunchScreens.awaitMainScreen(composeRule)
         awaitGone(string(R.string.settings_cloud_storage))
-    }
-
-    private fun openSavePicker() {
-        composeRule.onNodeWithContentDescription("Save Recording").performClick()
-        assertTrue("Save did not open the file picker", SavePicker.awaitOpen(device))
     }
 
     private fun awaitResumed() = runBlocking {
