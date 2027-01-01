@@ -1,10 +1,13 @@
 package com.backrecorderapp.data.cloud
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.backrecorderapp.MainActivity
+import com.backrecorderapp.R
 import com.backrecorderapp.data.billing.FakeBillingRepository
 import com.backrecorderapp.data.billing.SubscriptionStatus
 import com.backrecorderapp.data.db.SegmentDao
@@ -22,6 +25,7 @@ import com.backrecorderapp.testing.cleanUpRule
 import com.backrecorderapp.testing.clearRecordedState
 import com.backrecorderapp.testing.createNotificationChannels
 import com.backrecorderapp.testing.stopRecordingAndSettle
+import com.backrecorderapp.ui.NotificationTaps
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.delay
@@ -325,6 +329,56 @@ class DriveSyncE2eTest {
                 server.entry(it.id)
             )
         }
+    }
+
+    /**
+     * A rescue too large for one pass ends with every file in one folder, announced once (#288).
+     *
+     * The ages matter: the newest file is only an hour past the 72h limit and the files left for
+     * the last pass span well under an hour, so judged on their own those would be deleted.
+     */
+    @Test
+    fun aRescueOverSeveralPassesKeepsEveryFileInOneFolderAndIsAnnouncedOnce(): Unit = runBlocking {
+        authorize()
+        val stagingId = requireNotNull(driveCloudStorage.ensureFolderStructure()).stagingId
+        server.servePagesOf(25)
+        val newest = System.currentTimeMillis() - hours(73)
+        val stale = List(60) { index ->
+            server.seedFile("stale-$index.m4a", stagingId, newest - index * 2 * 60_000L)
+        }
+        assertNull(appPreferences.pendingRecoveryFolder.first())
+
+        appPreferences.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
+        cloudSyncManager.startSync()
+
+        val title = appContext.getString(R.string.recovery_notification_title)
+        NotificationTaps.awaitPosted(title)
+        assertTrue(
+            "The first pass moved everything, so this is not a rescue over several passes",
+            server.childrenOf(stagingId).isNotEmpty()
+        )
+        // A second post would only replace this one, so it is cleared to make a second one show.
+        appContext.getSystemService(NotificationManager::class.java).cancelAll()
+        awaitUntil("The first notice was never cleared") { !isPosted(title) }
+
+        awaitUntil("Staging was never emptied", LOOP_TIMEOUT_MS) {
+            server.childrenOf(stagingId).isEmpty()
+        }
+        awaitUntil("The finished rescue was left pending") {
+            appPreferences.pendingRecoveryFolder.first() == null
+        }
+        awaitDriveQuiet()
+
+        val recovery = server.entries().single {
+            it.mimeType == FakeDriveServer.FOLDER_MIME_TYPE &&
+                it.name.startsWith(RECOVERY_FOLDER_PREFIX)
+        }
+        assertEquals(
+            "Every rescued file must be in the recovery folder",
+            stale.map { it.name }.toSet(),
+            server.childrenOf(recovery.id).map { it.name }.toSet()
+        )
+        assertFalse("The rescue was announced a second time", isPosted(title))
     }
 
     /**
@@ -670,6 +724,11 @@ class DriveSyncE2eTest {
         .firstOrNull {
             it.mimeType == FakeDriveServer.FOLDER_MIME_TYPE &&
                 it.name.startsWith(RECOVERY_FOLDER_PREFIX)
+        }
+
+    private fun isPosted(title: String): Boolean =
+        appContext.getSystemService(NotificationManager::class.java).activeNotifications.any {
+            it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title
         }
 
     private fun requireFolder(parentId: String?, name: String): FakeDriveServer.Entry {

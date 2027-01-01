@@ -313,6 +313,19 @@ class CloudSyncManagerTest {
     }
 
     @Test
+    fun `leaving wifi part-way through a backlog stops the uploads at once`() = runTest {
+        pending += (1..10).map { segment("s$it") }
+        val uploaded = recordUploads(onUpload = { count -> if (count == 3) onCellular() })
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(TICK_MS * 3)
+        sync.stopSync()
+
+        assertEquals("Uploaded: $uploaded", 3, uploaded.size)
+    }
+
+    @Test
     fun `uploads at most twenty segments per tick`() = runTest {
         pending += (1..25).map { segment("s$it") }
         coEvery { driveCloudStorage.uploadSegment(any()) } returns "cloud"
