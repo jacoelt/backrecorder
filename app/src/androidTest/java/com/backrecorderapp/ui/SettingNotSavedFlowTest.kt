@@ -284,8 +284,11 @@ class SettingNotSavedFlowTest {
 
     private fun string(id: Int) = composeRule.activity.getString(id)
 
+    // While the consent screen covers the app there is no Compose root, and requiring one fails
+    // after 2 s rather than at this timeout.
     private fun awaitText(id: Int) = composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MS) {
-        composeRule.onAllNodesWithText(string(id)).fetchSemanticsNodes().isNotEmpty()
+        composeRule.onAllNodesWithText(string(id))
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
     }
 
     /** A recorded disconnect is what keeps Settings from connecting Drive as it opens. */
@@ -297,7 +300,7 @@ class SettingNotSavedFlowTest {
 
     private fun openSettingsWithDriveConnected() {
         openSettings()
-        // Waited for in every test: adopting the grant pins the account, which is a write of its
+        // Waited for before returning: adopting the grant pins the account, which is a write of its
         // own and must land before writes start being refused.
         awaitText(R.string.settings_drive_connected)
     }
