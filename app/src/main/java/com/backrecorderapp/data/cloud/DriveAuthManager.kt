@@ -412,8 +412,8 @@ class DriveAuthManager @Inject constructor(
         }
 
         if (pinned == null || pinnedEmail != identity.email || pinUnsaved) {
-            // Either the first connect, or the same account under a changed address. Pinning on
-            // the id and refreshing the address keeps a renamed account working.
+            // The first connect, a pin still to be saved, or the same account under a changed
+            // address: pinning on the id and refreshing the address keeps a renamed one working.
             pin(identity)
         }
         return true
