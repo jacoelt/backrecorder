@@ -347,8 +347,6 @@ class CloudSyncManager @Inject constructor(
      */
     private suspend fun handleStaleFiles(): StaleScan {
         val cloudFiles = driveCloudStorage.listStagingFiles()
-        if (cloudFiles.isEmpty()) return StaleScan.DONE
-
         val now = System.currentTimeMillis()
         val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
 

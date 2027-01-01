@@ -403,6 +403,19 @@ class CloudSyncManagerTest {
         sync.stopSync()
     }
 
+    /** Left set, it would turn a later account's few aged files into an unannounced recovery. */
+    @Test
+    fun `an empty staging folder ends any pending recovery`() = runTest {
+        coEvery { appPreferences.pendingRecoveryFolder } returns MutableStateFlow("recovery_x")
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(1)
+
+        coVerify(exactly = 1) { appPreferences.setPendingRecoveryFolder(null) }
+        sync.stopSync()
+    }
+
     @Test
     fun `a recovery that moves nothing backs off`() = runTest {
         val now = System.currentTimeMillis()
