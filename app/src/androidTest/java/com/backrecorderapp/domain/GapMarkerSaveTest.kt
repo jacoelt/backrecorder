@@ -67,6 +67,29 @@ class GapMarkerSaveTest {
         assertSweep(tones[2], fromHz = 440.0, toHz = 880.0)
     }
 
+    /** The lengths differ enough that keeping the wrong side of either cut cannot pass. */
+    @Test
+    fun aSaveFromPartWayIntoOneSessionToPartWayIntoTheNextHoldsOnlyTheSelectedAudio() = runBlocking {
+        val tailMs = 1_500L
+        val headMs = 600L
+        val start = System.currentTimeMillis() - 2 * HOUR_MS
+        val first = recordSegment(start)
+        val second = recordSegment(start + HOUR_MS)
+
+        val saved = save(first.endTime - tailMs, second.startTime + headMs)
+
+        val cutUs = (SEGMENT_AUDIO_MS - tailMs) * 1_000
+        val expectedUs = durationUs(File(first.filePath)) - cutUs + markerDurationUs() + headMs * 1_000
+        assertEquals(expectedUs.toDouble(), durationUs(saved).toDouble(), TOLERANCE_US.toDouble())
+
+        val tones = tonePitches(saved)
+        assertEquals("Expected tail, fall, rise, head: $tones", 4, tones.size)
+        assertToneLasts(tailMs, tones[0])
+        assertSweep(tones[1], fromHz = 880.0, toHz = 440.0)
+        assertSweep(tones[2], fromHz = 440.0, toHz = 880.0)
+        assertToneLasts(headMs, tones[3])
+    }
+
     @Test
     fun aSaveAcrossTwoPausesHoldsAFullMarkerAtEach() = runBlocking {
         val start = System.currentTimeMillis() - 3 * HOUR_MS
@@ -171,6 +194,11 @@ class GapMarkerSaveTest {
         assertEquals("End of $pitches", toHz, pitches.last(), PITCH_TOLERANCE_HZ)
     }
 
+    private fun assertToneLasts(expectedMs: Long, pitches: List<Double>) {
+        val lastsMs = pitches.size * PITCH_WINDOW_MS
+        assertEquals("Length of the tone", expectedMs.toDouble(), lastsMs.toDouble(), TONE_LENGTH_TOLERANCE_MS)
+    }
+
     /** The pitch of each audible window of [file], grouped into the tones that silence separates. */
     private fun tonePitches(file: File): List<List<Double>> {
         val tones = mutableListOf<MutableList<Double>>()
@@ -266,8 +294,12 @@ class GapMarkerSaveTest {
         /** A join adds a millisecond and an AAC frame is 64 ms at 16 kHz. */
         const val TOLERANCE_US = 150_000L
 
-        /** 20 ms, over which the marker's pitch moves by about 45 Hz. */
-        const val PITCH_WINDOW_SAMPLES = 320
+        /** The marker's pitch moves by about 45 Hz over one window. */
+        const val PITCH_WINDOW_MS = 20
+        const val PITCH_WINDOW_SAMPLES = FakeAudioRecorder.SAMPLE_RATE_HZ / 1_000 * PITCH_WINDOW_MS
+
+        /** The encoder's lag of about 120 ms is silence at a file's start, and a cut lands on a 64 ms frame. */
+        const val TONE_LENGTH_TOLERANCE_MS = 250.0
 
         /** A sweep's first and last full windows sit up to a window and a half from its ends. */
         const val PITCH_TOLERANCE_HZ = 80.0
