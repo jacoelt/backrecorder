@@ -417,6 +417,23 @@ class CloudSyncManagerTest {
     }
 
     @Test
+    fun `a grant lost during the scan does not end a pending recovery`() = runTest {
+        coEvery { appPreferences.pendingRecoveryFolder } returns MutableStateFlow("recovery_x")
+        coEvery { driveCloudStorage.listStagingFiles() } answers {
+            every { driveCloudStorage.isInitialized } returns false
+            emptyList()
+        }
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(1)
+
+        coVerify(exactly = 1) { driveCloudStorage.listStagingFiles() }
+        coVerify(exactly = 0) { appPreferences.setPendingRecoveryFolder(any()) }
+        sync.stopSync()
+    }
+
+    @Test
     fun `a recovery that moves nothing backs off`() = runTest {
         val now = System.currentTimeMillis()
         coEvery { driveCloudStorage.listStagingFiles() } returns

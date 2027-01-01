@@ -347,6 +347,9 @@ class CloudSyncManager @Inject constructor(
      */
     private suspend fun handleStaleFiles(): StaleScan {
         val cloudFiles = driveCloudStorage.listStagingFiles()
+        // A grant lost since the gate also lists as empty, and must not end a pending recovery.
+        if (cloudFiles.isEmpty() && !driveCloudStorage.isInitialized) return StaleScan.IN_PROGRESS
+
         val now = System.currentTimeMillis()
         val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
 
