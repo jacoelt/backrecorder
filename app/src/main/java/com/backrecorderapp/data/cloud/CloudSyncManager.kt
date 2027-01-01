@@ -369,7 +369,10 @@ class CloudSyncManager @Inject constructor(
         val staleSpanHours = (newest - oldest) / HOUR_MS
         val gapHours = (ageCutoff - newest) / HOUR_MS
 
-        val needsRecovery =
+        // An unfinished recovery stays one: its last batch can be too short a span to qualify on
+        // its own, and would be deleted after the user was told it had been rescued.
+        val existingFolder = appPreferences.pendingRecoveryFolder.first()
+        val needsRecovery = existingFolder != null ||
             staleSpanHours >= STALE_THRESHOLD_HOURS || gapHours >= STALE_GAP_THRESHOLD_HOURS
 
         if (!needsRecovery) {
@@ -388,7 +391,6 @@ class CloudSyncManager @Inject constructor(
 
         // Reuse the folder from an interrupted run. A fresh timestamp each pass would scatter one
         // recording session across several folders, and only the last would be named to the user.
-        val existingFolder = appPreferences.pendingRecoveryFolder.first()
         val recoveryFolderName = existingFolder
             ?: "recovery_${recoveryDateFormat.format(Date(now))}".also {
                 appPreferences.setPendingRecoveryFolder(it)

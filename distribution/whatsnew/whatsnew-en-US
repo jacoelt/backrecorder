@@ -1,10 +1,10 @@
 - Fixed a crash ending recordings.
-- Opens faster, even with damaged settings; shows if it's recording.
+- Opens faster, even with bad settings; shows if recording.
 - Selections survive interruptions; saves don't stall.
 - Handles work at the edges.
-- A live "15 min" selection stays 15 min and free.
-- After a stop, 24h is kept up to 3 days, with a warning; gaps show.
+- A live "15 min" selection stays 15 min, free.
+- After a stop, the last 24h is kept up to 3 days, with a warning; gaps show.
 - After a restart, resume in a tap.
 - No marketing tracking.
-- Settings: privacy policy, save warnings.
-- Drive: new audio uploads first, switch account, reliable disconnect, failure alerts.
+- Settings: privacy policy, unsaved-change warning.
+- Drive: new audio uploads first, switch account, disconnect fix, failure alerts.

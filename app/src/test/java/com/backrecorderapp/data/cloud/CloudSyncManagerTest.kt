@@ -389,6 +389,39 @@ class CloudSyncManagerTest {
     }
 
     @Test
+    fun `a pending segment whose file is gone is skipped`() = runTest {
+        pending += segment("good")
+        pending += segment("gone").also { File(it.filePath).delete() }
+        coEvery { driveCloudStorage.uploadSegment(any()) } returns "cloud-good"
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(1)
+
+        coVerify(exactly = 1) { driveCloudStorage.uploadSegment(any()) }
+        coVerify(exactly = 1) { segmentManager.markAsUploaded("good", "cloud-good") }
+        sync.stopSync()
+    }
+
+    @Test
+    fun `a recovery that moves nothing backs off`() = runTest {
+        val now = System.currentTimeMillis()
+        coEvery { driveCloudStorage.listStagingFiles() } returns
+            listOf(DriveFileInfo("old", now - SegmentManager.MAX_SEGMENT_AGE_MS - 20 * HOUR_MS))
+        coEvery { driveCloudStorage.moveToRecoveryFolder(any(), any()) } returns 0
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(1)
+        advanceTimeBy(TICK_MS)
+        coVerify(exactly = 1) { driveCloudStorage.moveToRecoveryFolder(any(), any()) }
+
+        advanceTimeBy(TICK_MS)
+        coVerify(exactly = 2) { driveCloudStorage.moveToRecoveryFolder(any(), any()) }
+        sync.stopSync()
+    }
+
+    @Test
     fun `a large recovery lets fresh segments through between its batches`() = runTest {
         val now = System.currentTimeMillis()
         val stale = (0 until 120).map {
@@ -417,6 +450,7 @@ class CloudSyncManagerTest {
 
         advanceTimeBy(TICK_MS)
         assertEquals("The recovery never finished", 0, stale.size)
+        coVerify(exactly = 0) { driveCloudStorage.deleteFile(any()) }
         sync.stopSync()
     }
 
