@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -84,13 +85,22 @@ class SegmentDaoTest {
     }
 
     @Test
-    fun getSegmentsPendingUpload() = runTest {
-        dao.insert(makeSegment("uploaded", startTime = 1000, endTime = 61000, cloudUploaded = true))
-        dao.insert(makeSegment("pending", startTime = 61000, endTime = 121000, cloudUploaded = false))
+    fun pendingUploadsAreTakenFromEitherEnd() = runTest {
+        dao.insert(makeSegment("uploaded-old", startTime = 1000, endTime = 61000, cloudUploaded = true))
+        dao.insert(makeSegment("middle", startTime = 121000, endTime = 181000))
+        dao.insert(makeSegment("newest", startTime = 181000, endTime = 241000))
+        dao.insert(makeSegment("oldest", startTime = 61000, endTime = 121000))
+        dao.insert(makeSegment("uploaded-new", startTime = 241000, endTime = 301000, cloudUploaded = true))
+        dao.insert(makeSegment("open", startTime = 301000, endTime = 0, isComplete = false))
 
-        val pending = dao.getSegmentsPendingUpload(limit = 100)
-        assertEquals(1, pending.size)
-        assertEquals("pending", pending[0].id)
+        assertEquals("newest", dao.getNewestPendingUpload(emptySet())?.id)
+        assertEquals("oldest", dao.getOldestPendingUpload(emptySet())?.id)
+
+        val ends = setOf("newest", "oldest")
+        assertEquals("middle", dao.getNewestPendingUpload(ends)?.id)
+        assertEquals("middle", dao.getOldestPendingUpload(ends)?.id)
+        assertNull(dao.getNewestPendingUpload(ends + "middle"))
+        assertNull(dao.getOldestPendingUpload(ends + "middle"))
     }
 
     @Test

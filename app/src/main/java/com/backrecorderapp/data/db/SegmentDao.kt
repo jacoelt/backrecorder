@@ -38,6 +38,9 @@ interface SegmentDao {
     @Query("SELECT * FROM segments WHERE startTime <= :endTime AND (endTime >= :startTime OR isComplete = 0) ORDER BY startTime ASC")
     suspend fun getSegmentsInRange(startTime: Long, endTime: Long): List<SegmentEntity>
 
-    @Query("SELECT * FROM segments WHERE isComplete = 1 AND cloudUploaded = 0 ORDER BY startTime ASC LIMIT :limit")
-    suspend fun getSegmentsPendingUpload(limit: Int): List<SegmentEntity>
+    @Query("SELECT * FROM segments WHERE isComplete = 1 AND cloudUploaded = 0 AND id NOT IN (:excludedIds) ORDER BY startTime DESC LIMIT 1")
+    suspend fun getNewestPendingUpload(excludedIds: Collection<String>): SegmentEntity?
+
+    @Query("SELECT * FROM segments WHERE isComplete = 1 AND cloudUploaded = 0 AND id NOT IN (:excludedIds) ORDER BY startTime ASC LIMIT 1")
+    suspend fun getOldestPendingUpload(excludedIds: Collection<String>): SegmentEntity?
 }

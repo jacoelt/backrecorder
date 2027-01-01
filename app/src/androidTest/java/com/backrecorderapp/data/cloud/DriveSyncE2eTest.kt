@@ -8,6 +8,7 @@ import com.backrecorderapp.MainActivity
 import com.backrecorderapp.data.billing.FakeBillingRepository
 import com.backrecorderapp.data.billing.SubscriptionStatus
 import com.backrecorderapp.data.db.SegmentDao
+import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
 import com.backrecorderapp.service.RecordingService
@@ -209,12 +210,40 @@ class DriveSyncE2eTest {
         )
 
         awaitUntil("The segment row was never marked uploaded", LOOP_TIMEOUT_MS) {
-            segmentDao.getSegmentsPendingUpload(10).isEmpty()
+            segmentDao.getNewestPendingUpload(emptySet()) == null
         }
         val row = segmentDao.getAllSegments().first()
             .single { it.filePath == segmentFile.absolutePath }
         assertTrue("Segment row is not marked uploaded", row.cloudUploaded)
         assertEquals("Segment row holds the wrong Drive id", uploaded.id, row.cloudFileId)
+    }
+
+    /**
+     * A segment recorded while a backlog is uploading reaches Drive ahead of what is left of it,
+     * and the backlog still finishes (#288). One pass sends twenty, so a backlog of thirty leaves
+     * ten for the pass that also finds the fresh segment.
+     */
+    @Test
+    fun aFreshSegmentUploadsAheadOfTheRemainingBacklog() = runBlocking {
+        authorize()
+        val backlogStart = System.currentTimeMillis() - hours(2)
+        repeat(30) { insertPendingSegment("backlog-$it", backlogStart + it * 60_000L) }
+
+        appPreferences.setCloudUploadMode(CloudUploadMode.ALWAYS_ON)
+        cloudSyncManager.startSync()
+        awaitUntil("The first pass never uploaded its twenty segments", LOOP_TIMEOUT_MS) {
+            uploadedSegmentNames().size == 20
+        }
+
+        insertPendingSegment("fresh", System.currentTimeMillis() - 60_000L)
+        awaitUntil("The backlog never finished uploading", LOOP_TIMEOUT_MS) {
+            segmentDao.getNewestPendingUpload(emptySet()) == null
+        }
+
+        val uploaded = uploadedSegmentNames()
+        assertEquals("fresh.m4a", uploaded[20])
+        assertEquals("Every segment must upload exactly once", 31, uploaded.size)
+        assertEquals(31, uploaded.toSet().size)
     }
 
     /**
@@ -608,12 +637,34 @@ class DriveSyncE2eTest {
 
         val file = recorderFactory.awaitFinalizedFiles(count = 1).single()
         awaitUntil("The recorded segment never became pending upload") {
-            segmentDao.getSegmentsPendingUpload(10).any { it.filePath == file.absolutePath }
+            segmentDao.getNewestPendingUpload(emptySet())?.filePath == file.absolutePath
         }
 
         stopRecordingAndSettle(recorderFactory)
         return file
     }
+
+    private suspend fun insertPendingSegment(id: String, startTime: Long) {
+        val file = File(appContext.cacheDir, "segments/$id.m4a").apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(64) { it.toByte() })
+        }
+        segmentDao.insert(
+            SegmentEntity(
+                id = id,
+                filePath = file.absolutePath,
+                waveformPath = "",
+                startTime = startTime,
+                endTime = startTime + 60_000L,
+                durationMs = 60_000L,
+                isComplete = true
+            )
+        )
+    }
+
+    /** In the order Drive received them. */
+    private fun uploadedSegmentNames(): List<String> =
+        server.entries().map { it.name }.filter { it.endsWith(".m4a") }
 
     private fun recoveryFolder(): FakeDriveServer.Entry? = server.entries()
         .firstOrNull {
