@@ -433,7 +433,7 @@ class DriveAuthManager @Inject constructor(
             appPreferences.setDriveAccount(identity.accountId, identity.email)
             pinUnsaved = false
         } catch (e: IOException) {
-            Log.w(TAG, "Could not save the Drive account pin", e)
+            throw e
         }
     }
 
