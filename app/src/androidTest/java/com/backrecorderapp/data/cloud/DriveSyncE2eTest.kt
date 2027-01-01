@@ -1,7 +1,6 @@
 package com.backrecorderapp.data.cloud
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -352,14 +351,14 @@ class DriveSyncE2eTest {
         cloudSyncManager.startSync()
 
         val title = appContext.getString(R.string.recovery_notification_title)
-        NotificationTaps.awaitPosted(title)
+        NotificationTaps.awaitPosted(title, LOOP_TIMEOUT_MS)
         assertTrue(
             "The first pass moved everything, so this is not a rescue over several passes",
             server.childrenOf(stagingId).isNotEmpty()
         )
         // A second post would only replace this one, so it is cleared to make a second one show.
         appContext.getSystemService(NotificationManager::class.java).cancelAll()
-        awaitUntil("The first notice was never cleared") { !isPosted(title) }
+        awaitUntil("The first notice was never cleared") { !NotificationTaps.isPosted(title) }
 
         awaitUntil("Staging was never emptied", LOOP_TIMEOUT_MS) {
             server.childrenOf(stagingId).isEmpty()
@@ -378,7 +377,7 @@ class DriveSyncE2eTest {
             stale.map { it.name }.toSet(),
             server.childrenOf(recovery.id).map { it.name }.toSet()
         )
-        assertFalse("The rescue was announced a second time", isPosted(title))
+        assertFalse("The rescue was announced a second time", NotificationTaps.isPosted(title))
     }
 
     /**
@@ -724,11 +723,6 @@ class DriveSyncE2eTest {
         .firstOrNull {
             it.mimeType == FakeDriveServer.FOLDER_MIME_TYPE &&
                 it.name.startsWith(RECOVERY_FOLDER_PREFIX)
-        }
-
-    private fun isPosted(title: String): Boolean =
-        appContext.getSystemService(NotificationManager::class.java).activeNotifications.any {
-            it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title
         }
 
     private fun requireFolder(parentId: String?, name: String): FakeDriveServer.Entry {

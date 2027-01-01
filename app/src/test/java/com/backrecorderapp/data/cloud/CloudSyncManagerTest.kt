@@ -492,9 +492,11 @@ class CloudSyncManagerTest {
         assertEquals("A working recovery must not back off", listOf("first", "second"), uploaded)
 
         advanceTimeBy(TICK_MS)
-        assertEquals("The recovery never finished", 0, stale.size)
-        coVerify(exactly = 0) { driveCloudStorage.deleteFile(any()) }
         sync.stopSync()
+        assertEquals("The recovery never finished", 0, stale.size)
+        coVerify(exactly = 3) { driveCloudStorage.moveToRecoveryFolder(any(), any()) }
+        coVerify(exactly = 3) { driveCloudStorage.moveToRecoveryFolder(any(), "recovery_x") }
+        coVerify(exactly = 0) { driveCloudStorage.deleteFile(any()) }
     }
 
     @Test

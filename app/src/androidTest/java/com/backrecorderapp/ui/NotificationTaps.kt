@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import com.backrecorderapp.notification.mainActivityPendingIntent
+import com.backrecorderapp.testing.STATE_TIMEOUT_MS
 import com.backrecorderapp.testing.appContext
 import com.backrecorderapp.testing.awaitUntil
 import kotlinx.coroutines.runBlocking
@@ -14,12 +15,16 @@ internal object NotificationTaps {
 
     private val notificationManager = appContext.getSystemService(NotificationManager::class.java)
 
-    fun awaitPosted(title: String): Notification {
+    fun awaitPosted(title: String, timeoutMs: Long = STATE_TIMEOUT_MS): Notification {
         runBlocking {
-            awaitUntil("No notification titled \"$title\" was posted") { posted(title) != null }
+            awaitUntil("No notification titled \"$title\" was posted", timeoutMs) {
+                isPosted(title)
+            }
         }
         return checkNotNull(posted(title))
     }
+
+    fun isPosted(title: String): Boolean = posted(title) != null
 
     /** Returns once the running activity has the intent and the screen has settled after it. */
     fun tapAndAwaitDelivery(

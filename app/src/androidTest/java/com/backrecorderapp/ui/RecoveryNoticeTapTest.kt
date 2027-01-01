@@ -122,8 +122,10 @@ class RecoveryNoticeTapTest {
         awaitShown(R.string.disclaimer_reminder, shown = false)
 
         rescueOldDriveFiles()
-        val notice =
-            NotificationTaps.awaitPosted(appContext.getString(R.string.recovery_notification_title))
+        val notice = NotificationTaps.awaitPosted(
+            appContext.getString(R.string.recovery_notification_title),
+            LOOP_TIMEOUT_MS
+        )
         assertTrue("Settings closed before the tap", isShown(R.string.settings_cloud_storage))
 
         NotificationTaps.tapAndAwaitDelivery(composeRule, notice.contentIntent)
@@ -135,6 +137,7 @@ class RecoveryNoticeTapTest {
     private fun rescueOldDriveFiles() {
         val folders = runBlocking { requireNotNull(driveCloudStorage.ensureFolderStructure()) }
         val now = System.currentTimeMillis()
+        // Past the 72h limit and over an hour apart, so they are rescued and announced, not deleted.
         listOf(96, 94).forEach { hoursAgo ->
             server.seedFile("stale-$hoursAgo.m4a", folders.stagingId, now - hoursAgo * HOUR_MS)
         }
@@ -153,5 +156,8 @@ class RecoveryNoticeTapTest {
 
     private companion object {
         const val HOUR_MS = 60 * 60 * 1000L
+
+        /** One failed sync tick alone waits 60 s. */
+        const val LOOP_TIMEOUT_MS = 90_000L
     }
 }
