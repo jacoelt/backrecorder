@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.backrecorderapp.BackRecorderApp
 import com.backrecorderapp.R
+import com.backrecorderapp.data.db.SegmentEntity
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.data.preferences.CloudUploadMode
 import com.backrecorderapp.data.segment.SegmentManager
@@ -65,8 +66,11 @@ class CloudSyncManager @Inject constructor(
          */
         private const val MAX_UPLOADS_PER_TICK = 20
 
-        /** Recovery moves are two write requests each, so they are capped harder than uploads. */
-        private const val MAX_RECOVERY_MOVES_PER_TICK = 200
+        /**
+         * Recovery moves are two requests each and run before the tick's uploads, so this bounds
+         * how long a large recovery holds fresh segments back (#288).
+         */
+        private const val MAX_RECOVERY_MOVES_PER_TICK = 50
 
         /**
          * Cleanup paginates the whole staging folder, which is far too expensive to repeat every
@@ -156,14 +160,12 @@ class CloudSyncManager @Inject constructor(
                 if (canSyncNow(mode, gateLog)) {
                     if (!staleScanDone) {
                         driveCloudStorage.ensureFolderStructure()
-                        staleScanDone = handleStaleFiles()
-                        if (staleScanDone) {
-                            _needsReauth.value = false
-                        } else {
-                            // A recovery move that did not finish must be retried, and must back
-                            // off - otherwise it re-paginates the whole folder every 30 seconds.
-                            failed = true
-                        }
+                        val scan = handleStaleFiles()
+                        staleScanDone = scan == StaleScan.DONE
+                        if (staleScanDone) _needsReauth.value = false
+                        // Only a recovery that moved nothing backs off. Uploads share this loop, so
+                        // backing off between the batches of a working one would stall them too.
+                        if (scan == StaleScan.STUCK) failed = true
                     }
 
                     syncPendingSegments(mode)
@@ -274,13 +276,15 @@ class CloudSyncManager @Inject constructor(
     }
 
     private suspend fun syncPendingSegments(mode: CloudUploadMode) {
-        val pending = segmentManager.getSegmentsPendingUpload(MAX_UPLOADS_PER_TICK)
-        if (pending.isEmpty()) return
+        val attempted = mutableSetOf<String>()
 
-        for (segment in pending) {
+        while (attempted.size < MAX_UPLOADS_PER_TICK) {
             // The transport can change part-way through a long backlog: a Wi-Fi-only user who
             // walks out of range must not finish the queue over cellular.
             if (!isNetworkAvailable(mode)) return
+
+            val segment = nextPendingUpload(attempted) ?: return
+            attempted += segment.id
 
             val file = File(segment.filePath)
             if (!file.exists()) continue
@@ -307,6 +311,19 @@ class CloudSyncManager @Inject constructor(
         }
     }
 
+    /**
+     * Alternates the newest and the oldest pending segment (#288). Oldest-first alone leaves a
+     * fresh recording only on the phone until the whole backlog is up; newest-first alone lets
+     * retention delete the oldest audio from the phone before its turn comes. Asked again for
+     * every upload, so a segment completed mid-tick does not wait for the next one.
+     */
+    private suspend fun nextPendingUpload(attempted: Set<String>): SegmentEntity? =
+        if (attempted.size % 2 == 0) {
+            segmentManager.newestPendingUpload(attempted)
+        } else {
+            segmentManager.oldestPendingUpload(attempted)
+        }
+
     private suspend fun cleanupOldCloudSegments() {
         val cloudFiles = driveCloudStorage.listStagingFiles()
 
@@ -325,13 +342,12 @@ class CloudSyncManager @Inject constructor(
     }
 
     /**
-     * Returns true when the scan finished. A partial recovery move returns false so the caller
-     * retries it - and, critically, holds off cleanup, which would otherwise delete exactly the
-     * files still waiting to be rescued.
+     * Anything but [StaleScan.DONE] makes the caller run it again - and, critically, holds off
+     * cleanup, which would otherwise delete exactly the files still waiting to be rescued.
      */
-    private suspend fun handleStaleFiles(): Boolean {
+    private suspend fun handleStaleFiles(): StaleScan {
         val cloudFiles = driveCloudStorage.listStagingFiles()
-        if (cloudFiles.isEmpty()) return true
+        if (cloudFiles.isEmpty()) return StaleScan.DONE
 
         val now = System.currentTimeMillis()
         val ageCutoff = now - SegmentManager.MAX_SEGMENT_AGE_MS
@@ -340,7 +356,7 @@ class CloudSyncManager @Inject constructor(
         val staleFiles = stagingFilesToPrune(cloudFiles, now)
         if (staleFiles.isEmpty()) {
             appPreferences.setPendingRecoveryFolder(null)
-            return true
+            return StaleScan.DONE
         }
 
         // Span and gap use min/max rather than first/last: the list is ordered by Drive, and a
@@ -367,7 +383,7 @@ class CloudSyncManager @Inject constructor(
                     Log.e(TAG, "Failed to delete a stale file", e)
                 }
             }
-            return true
+            return StaleScan.DONE
         }
 
         // Reuse the folder from an interrupted run. A fresh timestamp each pass would scatter one
@@ -385,7 +401,7 @@ class CloudSyncManager @Inject constructor(
 
         if (handled == 0) {
             Log.e(TAG, "Recovery move for $recoveryFolderName moved nothing")
-            return false
+            return StaleScan.STUCK
         }
 
         // Announced once per folder, not once per pass: a resumed move must not re-fire a
@@ -397,7 +413,7 @@ class CloudSyncManager @Inject constructor(
 
         val complete = handled == batch.size && batch.size == staleFiles.size
         if (complete) appPreferences.setPendingRecoveryFolder(null)
-        return complete
+        return if (complete) StaleScan.DONE else StaleScan.IN_PROGRESS
     }
 
     internal fun isAuthFailure(e: HttpResponseException): Boolean = isDriveAuthFailure(e)
@@ -429,6 +445,8 @@ class CloudSyncManager @Inject constructor(
     private fun isNetworkAvailable(mode: CloudUploadMode): Boolean =
         isCloudNetworkAvailable(context, mode)
 }
+
+private enum class StaleScan { DONE, IN_PROGRESS, STUCK }
 
 internal enum class SyncRefusal {
     UPLOADS_OFF,

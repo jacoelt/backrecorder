@@ -62,6 +62,9 @@ class CloudSyncManagerTest {
     private lateinit var appPreferences: AppPreferences
     private lateinit var subscriptionGate: SubscriptionGate
 
+    /** The upload queue, oldest first; a segment leaves it once marked uploaded, as in Room. */
+    private val pending = mutableListOf<SegmentEntity>()
+
     private lateinit var uploadMode: MutableStateFlow<CloudUploadMode>
     private lateinit var statusResolved: MutableStateFlow<Boolean>
 
@@ -98,7 +101,17 @@ class CloudSyncManagerTest {
 
         every { driveCloudStorage.isInitialized } returns true
         coEvery { driveCloudStorage.listStagingFiles() } returns emptyList()
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns emptyList()
+
+        pending.clear()
+        coEvery { segmentManager.newestPendingUpload(any()) } answers {
+            pending.lastOrNull { it.id !in firstArg<Collection<String>>() }
+        }
+        coEvery { segmentManager.oldestPendingUpload(any()) } answers {
+            pending.firstOrNull { it.id !in firstArg<Collection<String>>() }
+        }
+        coEvery { segmentManager.markAsUploaded(any(), any()) } answers {
+            pending.removeAll { it.id == firstArg<String>() }
+        }
     }
 
     @After
@@ -123,6 +136,18 @@ class CloudSyncManagerTest {
             .also { f -> f.deleteOnExit() }.absolutePath
     }
 
+    /** Accepts every upload, returning the segment ids in the order they reached Drive. */
+    private fun recordUploads(onUpload: (count: Int) -> Unit = {}): List<String> {
+        val uploaded = mutableListOf<String>()
+        coEvery { driveCloudStorage.uploadSegment(any()) } answers {
+            val path = firstArg<File>().absolutePath
+            uploaded += pending.single { it.filePath == path }.id
+            onUpload(uploaded.size)
+            "cloud"
+        }
+        return uploaded
+    }
+
     private fun httpError(status: Int, content: String): HttpResponseException =
         HttpResponseException.Builder(status, "test", HttpHeaders())
             .setContent(content)
@@ -141,7 +166,7 @@ class CloudSyncManagerTest {
 
     @Test
     fun `uploads pending segments and records the cloud id`() = runTest {
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
         coEvery { driveCloudStorage.uploadSegment(any()) } returns "cloud-a"
 
         val sync = manager(testScheduler)
@@ -156,7 +181,7 @@ class CloudSyncManagerTest {
     fun `does not upload while the subscription gate is blocked`() = runTest {
         coEvery { subscriptionGate.checkCloudAccess() } returns
             GateResult.Blocked(BlockReason.CLOUD_STORAGE_PREMIUM_ONLY)
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
 
         val sync = manager(testScheduler)
         sync.startSync()
@@ -258,7 +283,7 @@ class CloudSyncManagerTest {
     @Test
     fun `waits for billing to answer before acting on the gate`() = runTest {
         statusResolved.value = false
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
 
         val sync = manager(testScheduler)
         sync.startSync()
@@ -277,7 +302,7 @@ class CloudSyncManagerTest {
     @Test
     fun `does not upload on cellular while the mode is wifi only`() = runTest {
         onCellular()
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
 
         val sync = manager(testScheduler)
         sync.startSync()
@@ -288,19 +313,116 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun `asks the database for at most one tick worth of segments`() = runTest {
+    fun `uploads at most twenty segments per tick`() = runTest {
+        pending += (1..25).map { segment("s$it") }
+        coEvery { driveCloudStorage.uploadSegment(any()) } returns "cloud"
+
         val sync = manager(testScheduler)
         sync.startSync()
         advanceTimeBy(1)
 
-        // Materialising all ~1440 backlog rows to upload 20 of them is pure churn.
-        coVerify { segmentManager.getSegmentsPendingUpload(20) }
+        coVerify(exactly = 20) { driveCloudStorage.uploadSegment(any()) }
+        sync.stopSync()
+    }
+
+    @Test
+    fun `segments completed during a backlog go ahead of it, and the backlog still drains`() =
+        runTest {
+            val backlog = (1..50).map { segment("old$it") }
+            pending += backlog
+            val uploaded = recordUploads(onUpload = { count ->
+                if (count == 5) pending += segment("fresh-mid-tick")
+            })
+
+            val sync = manager(testScheduler)
+            sync.startSync()
+            advanceTimeBy(1)
+            assertTrue(
+                "A segment completed mid-tick waited: $uploaded",
+                uploaded.indexOf("fresh-mid-tick") in 5..6
+            )
+
+            pending += segment("fresh-between-ticks")
+            advanceTimeBy(TICK_MS)
+            assertEquals("fresh-between-ticks", uploaded[20])
+
+            advanceTimeBy(TICK_MS * 2)
+            assertEquals(
+                backlog.map { it.id }.toSet() + "fresh-mid-tick" + "fresh-between-ticks",
+                uploaded.toSet()
+            )
+            assertEquals("Nothing may be uploaded twice", 52, uploaded.size)
+            sync.stopSync()
+        }
+
+    /** The oldest audio is what retention deletes next, so it cannot wait for the backlog's end. */
+    @Test
+    fun `the oldest segments keep uploading while newer ones go first`() = runTest {
+        pending += (1..50).map { segment("old$it") }
+        val uploaded = recordUploads()
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(1)
+
+        assertEquals(listOf("old50", "old1", "old49", "old2"), uploaded.take(4))
+        sync.stopSync()
+    }
+
+    @Test
+    fun `segments that keep failing at the head do not block the others`() = runTest {
+        pending += segment("good")
+        pending += (1..12).map { segment("bad$it") }
+        val badPaths = pending.drop(1).map { it.filePath }
+        coEvery { driveCloudStorage.uploadSegment(any()) } answers {
+            if (firstArg<File>().absolutePath in badPaths) throw httpError(500, "backendError")
+            "cloud-good"
+        }
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(1)
+
+        coVerify(exactly = 1) { segmentManager.markAsUploaded("good", "cloud-good") }
+        coVerify(exactly = 13) { driveCloudStorage.uploadSegment(any()) }
+        sync.stopSync()
+    }
+
+    @Test
+    fun `a large recovery lets fresh segments through between its batches`() = runTest {
+        val now = System.currentTimeMillis()
+        val stale = (0 until 120).map {
+            DriveFileInfo("old_$it", now - SegmentManager.MAX_SEGMENT_AGE_MS - (it + 1) * 60_000L)
+        }.toMutableList()
+        coEvery { driveCloudStorage.listStagingFiles() } answers { stale.toList() }
+        coEvery { driveCloudStorage.moveToRecoveryFolder(any(), any()) } answers {
+            val batch = firstArg<List<String>>()
+            stale.removeAll { it.id in batch }
+            batch.size
+        }
+        // The announcement builds a platform notification, which the JVM cannot.
+        coEvery { appPreferences.pendingRecoveryFolder } returns MutableStateFlow("recovery_x")
+        val uploaded = recordUploads()
+
+        val sync = manager(testScheduler)
+        pending += segment("first")
+        sync.startSync()
+        advanceTimeBy(1)
+        assertEquals("The first batch held the upload back", listOf("first"), uploaded)
+        assertEquals("One tick must not move the whole recovery", 70, stale.size)
+
+        pending += segment("second")
+        advanceTimeBy(TICK_MS)
+        assertEquals("A working recovery must not back off", listOf("first", "second"), uploaded)
+
+        advanceTimeBy(TICK_MS)
+        assertEquals("The recovery never finished", 0, stale.size)
         sync.stopSync()
     }
 
     @Test
     fun `a 401 asks the user to reconnect`() = runTest {
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
         coEvery { driveCloudStorage.uploadSegment(any()) } throws httpError(401, "unauthorized")
 
         val sync = manager(testScheduler)
@@ -316,7 +438,7 @@ class CloudSyncManagerTest {
     fun `a full Drive is reported as full, not as an authorization problem`() = runTest {
         // Bundling this with the transient rate-limit reasons made the loop back off in silence
         // while the buffer kept evicting recordings that were never uploaded.
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
         coEvery { driveCloudStorage.uploadSegment(any()) } throws
             httpError(403, """{"error":{"errors":[{"reason":"storageQuotaExceeded"}]}}""")
 
@@ -331,7 +453,7 @@ class CloudSyncManagerTest {
 
     @Test
     fun `throttling neither prompts for re-auth nor reports a full Drive`() = runTest {
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
         coEvery { driveCloudStorage.uploadSegment(any()) } throws
             httpError(403, """{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}""")
 
@@ -407,10 +529,10 @@ class CloudSyncManagerTest {
     fun `one unusable segment does not stall the tick or trigger a back-off`() = runTest {
         // A single corrupt or rejected segment must not hold up the rest of the backlog, and
         // must not push the whole loop into a 15-minute back-off.
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns
-            listOf(segment("bad"), segment("good"))
+        pending += listOf(segment("good"), segment("bad"))
         coEvery { driveCloudStorage.uploadSegment(any()) } throws
-            httpError(500, "backendError") andThen "cloud-good"
+            httpError(500, "backendError") andThen "cloud-good" andThenThrows
+            httpError(500, "backendError")
 
         val sync = manager(testScheduler)
         sync.startSync()
@@ -422,14 +544,14 @@ class CloudSyncManagerTest {
 
         // ...and the next tick still lands on the normal interval.
         advanceTimeBy(TICK_MS)
-        coVerify(exactly = 4) { driveCloudStorage.uploadSegment(any()) }
+        coVerify(exactly = 3) { driveCloudStorage.uploadSegment(any()) }
 
         sync.stopSync()
     }
 
     @Test
     fun `stopSync clears the prompts so they cannot outlive the account`() = runTest {
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
         coEvery { driveCloudStorage.uploadSegment(any()) } throws httpError(401, "unauthorized")
 
         val sync = manager(testScheduler)
@@ -445,7 +567,7 @@ class CloudSyncManagerTest {
 
     @Test
     fun `racing starts leave exactly one loop, and stopSync ends it`() = runTest {
-        coEvery { segmentManager.getSegmentsPendingUpload(any()) } returns listOf(segment("a"))
+        pending += segment("a")
         coEvery { driveCloudStorage.uploadSegment(any()) } returns "cloud-a"
 
         val sync = manager(testScheduler)

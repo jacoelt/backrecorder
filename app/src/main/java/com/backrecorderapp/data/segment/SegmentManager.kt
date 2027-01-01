@@ -200,10 +200,11 @@ class SegmentManager @Inject constructor(
         return segmentDao.getAllSegments()
     }
 
-    /** Oldest first, capped: a full 24h backlog is ~1440 rows and a sync tick uploads a handful. */
-    suspend fun getSegmentsPendingUpload(limit: Int): List<SegmentEntity> {
-        return segmentDao.getSegmentsPendingUpload(limit)
-    }
+    suspend fun newestPendingUpload(excludedIds: Collection<String>): SegmentEntity? =
+        segmentDao.getNewestPendingUpload(excludedIds)
+
+    suspend fun oldestPendingUpload(excludedIds: Collection<String>): SegmentEntity? =
+        segmentDao.getOldestPendingUpload(excludedIds)
 
     suspend fun markAsUploaded(segmentId: String, cloudFileId: String) {
         val segment = segmentDao.getById(segmentId) ?: return
