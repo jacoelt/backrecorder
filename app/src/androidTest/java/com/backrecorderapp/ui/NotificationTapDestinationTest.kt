@@ -2,6 +2,7 @@ package com.backrecorderapp.ui
 
 import android.Manifest
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +17,8 @@ import com.backrecorderapp.R
 import com.backrecorderapp.data.db.SegmentDao
 import com.backrecorderapp.data.preferences.AppPreferences
 import com.backrecorderapp.domain.SaveCoordinator
+import com.backrecorderapp.notification.EXTRA_SHOW_MAIN_SCREEN
+import com.backrecorderapp.notification.mainActivityIntent
 import com.backrecorderapp.notification.notifyRecordingInterruptedByReboot
 import com.backrecorderapp.service.RecordingService
 import com.backrecorderapp.service.recorder.FakeAudioRecorderFactory
@@ -151,6 +154,22 @@ class NotificationTapDestinationTest {
         }
     }
 
+    /** Coming back from the launcher is not a tap: the user keeps the screen they left. */
+    @Test
+    fun anIntentThatIsNotATapLeavesSettingsOpen() {
+        openSettings()
+        val plain = PendingIntent.getActivity(
+            appContext,
+            PLAIN_REQUEST_CODE,
+            mainActivityIntent(appContext).apply { removeExtra(EXTRA_SHOW_MAIN_SCREEN) },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
+        NotificationTaps.tapAndAwaitDelivery(composeRule, plain)
+
+        composeRule.onNodeWithText(string(R.string.settings_cloud_storage)).assertExists()
+    }
+
     /** The message is only ever shown on the main screen, so in Settings it has to wait for it. */
     @Test
     fun tappingASaveFailureInSettingsShowsItsMessage() {
@@ -176,6 +195,7 @@ class NotificationTapDestinationTest {
 
         awaitText(string(R.string.stop_recording))
         assertTrue("The recording was not resumed", RecordingService.isRunning.value)
+        recorderFactory.awaitRecorder(index = 0)
     }
 
     /** Nothing has been recorded, so a save of any range fails. */
@@ -217,5 +237,8 @@ class NotificationTapDestinationTest {
 
     private companion object {
         const val NOTHING_RECORDED = "No recorded data found for the selected time range"
+
+        /** Extras do not tell intents apart, so this must be no notification's own code. */
+        const val PLAIN_REQUEST_CODE = 190
     }
 }
