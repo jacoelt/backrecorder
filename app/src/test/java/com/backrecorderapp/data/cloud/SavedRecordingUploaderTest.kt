@@ -553,9 +553,8 @@ class SavedRecordingUploaderTest {
     }
 
     /**
-     * Issue #141: a Wi-Fi drop right after Drive commits is the case the final probe exists for,
-     * and the one where it used to be skipped - so the user was told a backup that had landed
-     * had failed.
+     * Issue #141: a Wi-Fi drop right after Drive commits. Once the transport returns, the resumed
+     * attempt's own probe finds the copy (#212), so nothing is sent twice or reported.
      */
     @Test
     fun `says nothing when the transport returns and the copy turns out to have landed`() =
@@ -646,7 +645,7 @@ class SavedRecordingUploaderTest {
     fun `a transport that drops after every attempt still gets only three, then a report`() =
         runTest {
             coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
-                loseWifiFor(15_000)
+                loseWifiFor(45_000)
                 throw RuntimeException("transient")
             }
             val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
@@ -660,6 +659,33 @@ class SavedRecordingUploaderTest {
             }
             assertEquals(1, reported.size)
         }
+
+    @Test
+    fun `a run waiting for its transport does not hold up the next save`() = runTest {
+        var firstAttempts = 0
+        var secondStartedAt: Long? = null
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } coAnswers {
+            if (secondArg<String>() == "b.m4a") {
+                secondStartedAt = testScheduler.currentTime
+            } else if (++firstAttempts == 1) {
+                // Long enough for the second save to be queued on the lock before Wi-Fi goes.
+                delay(1_000)
+                loseWifiFor(30_000)
+                throw RuntimeException("connection reset")
+            }
+            "drive-id"
+        }
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile("a.m4a"), "a.m4a")
+            uploader.enqueue(sourceFile("b.m4a"), "b.m4a")
+        }
+
+        assertEquals(2, firstAttempts)
+        assertTrue("the second save waited: $secondStartedAt", secondStartedAt!! < 30_000)
+        assertTrue(reported.isEmpty())
+    }
 
     private fun TestScope.loseWifiFor(lossMs: Long) {
         every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
