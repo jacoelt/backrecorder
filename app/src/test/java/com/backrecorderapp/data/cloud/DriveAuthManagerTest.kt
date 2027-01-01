@@ -761,15 +761,30 @@ class DriveAuthManagerTest {
     fun `a pin write that fails does not take the process down`() = runTest {
         // The late pin runs on the application scope, which has no exception handler: an
         // unreadable preferences file would otherwise kill the app from work nobody started.
-        answersWith(grant())
+        val request = slot<AuthorizationRequest>()
+        coEvery { client.authorize(capture(request)) } returns grant()
         coEvery { preferences.setDriveAccount(any(), any()) } throws IOException("unwritable")
-        val auth = newManager(resolver = uninterruptibleResolver(STALLED_LOOKUP_MS))
+        var lookupMs = STALLED_LOOKUP_MS
+        val auth = newManager(
+            resolver = object : DriveAccountIdentityResolver {
+                override suspend fun resolve(accessToken: String): DriveAccountIdentity {
+                    withContext(NonCancellable) { delay(lookupMs) }
+                    return DriveAccountIdentity("acct-1", "a@x.com")
+                }
+            }
+        )
 
         assertEquals(DriveAuthManager.AuthorizationOutcome.Authorized, auth.authorize())
         advanceUntilIdle()
 
-        // The session is untouched by the failed pin; reaching here at all is the assertion.
         assertTrue(auth.isAuthorized.value)
+
+        lookupMs = 0
+        coEvery { preferences.setDriveAccount(any(), any()) } returns Unit
+        auth.authorize()
+
+        assertNotNull("an unsaved late pin must still guard requests", request.captured.account)
+        coVerify(exactly = 2) { preferences.setDriveAccount("acct-1", "a@x.com") }
     }
 
     @Test

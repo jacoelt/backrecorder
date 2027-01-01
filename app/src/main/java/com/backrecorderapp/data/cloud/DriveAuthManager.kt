@@ -145,7 +145,7 @@ class DriveAuthManager @Inject constructor(
     @Volatile
     private var pinLoaded = false
 
-    /** The pin in memory never reached the disk, so the next adoption writes it again. */
+    /** Not on disk yet: the next adoption whose identity lookup answers writes the pin again. */
     private var pinUnsaved = false
 
     private val _isAuthorized = MutableStateFlow(false)
@@ -268,7 +268,7 @@ class DriveAuthManager @Inject constructor(
      * either, the wait for the lock included: a slow restore can hold it for tens of seconds.
      *
      * @throws IOException when the forgotten pin could not be saved. This process is signed out
-     * all the same; the stored pin is the old account's until the next connect.
+     * all the same; the stored pin is the old account's until a later connect saves its own.
      */
     suspend fun signOut() = withContext(NonCancellable) {
         sessionMutex.withLock {
