@@ -105,8 +105,9 @@ class SavedRecordingUploader @Inject constructor(
 
         /**
          * How long a run that lost its transport waits for it to come back before reporting
-         * (#141). A Wi-Fi drop right after Drive commits is the case the final probe exists for;
-         * a toggle or a hand-over between access points is back well inside this.
+         * (#141, #212). A toggle or a hand-over between access points is back well inside this.
+         * It bounds each loss, so a transport that keeps dropping is waited for after every
+         * attempt.
          */
         internal const val TRANSPORT_RETURN_TIMEOUT_MS = 60_000L
 
@@ -263,11 +264,22 @@ class SavedRecordingUploader @Inject constructor(
     }
 
     private suspend fun upload(file: File, displayName: String) {
-        val run = UploadRun(file, displayName)
+        if (reachedDrive(UploadRun(file, displayName))) return
+        // Turning uploads off at any point of the run is the user declining the copy, so it ends
+        // silently. Losing the transport is not a decision they made, so that one is reported.
+        if (appPreferences.cloudUploadMode.first() == CloudUploadMode.OFF) return
 
+        crashReporter.recordNonFatal(
+            IllegalStateException("Saved-recording upload failed after retries"),
+            "saved_upload_failed"
+        )
+        reportFailure(displayName)
+    }
+
+    private suspend fun reachedDrive(run: UploadRun): Boolean {
         for (attempt in 1..MAX_ATTEMPTS) {
             when (val outcome = attemptUpload(run, attempt)) {
-                Attempt.UPLOADED -> return
+                Attempt.UPLOADED -> return true
                 Attempt.TERMINAL -> break
                 else -> {
                     if (attempt == MAX_ATTEMPTS) break
@@ -282,13 +294,9 @@ class SavedRecordingUploader @Inject constructor(
                     }
                     delay(base * attempt)
 
-                    // Re-read rather than captured once: the retries span several seconds. A user
-                    // who turns uploads off in that window has *declined* the copy, so the run
-                    // ends silently; losing the transport is not a decision they made, so that
-                    // one is still reported.
-                    val mode = appPreferences.cloudUploadMode.first()
-                    if (mode == CloudUploadMode.OFF) return
-                    if (!isCloudNetworkAvailable(context, mode)) break
+                    // A transport that returns gets the remaining attempts (#212). One that does
+                    // not ends the run here, with no probe: see below.
+                    if (!awaitTransport()) return false
                 }
             }
         }
@@ -303,15 +311,7 @@ class SavedRecordingUploader @Inject constructor(
         // [DRIVE_ANSWER_TIMEOUT_MS] before the user hears anything.
         //
         // A run that never started a transfer has nothing to find, so it reports at once.
-        if (run.transferStarted && awaitTransport() && landedAfterAll(run)) return
-        // Turning uploads off during that wait is the user declining the copy, as between attempts.
-        if (appPreferences.cloudUploadMode.first() == CloudUploadMode.OFF) return
-
-        crashReporter.recordNonFatal(
-            IllegalStateException("Saved-recording upload failed after retries"),
-            "saved_upload_failed"
-        )
-        reportFailure(displayName)
+        return run.transferStarted && awaitTransport() && landedAfterAll(run)
     }
 
     private suspend fun landedAfterAll(run: UploadRun): Boolean = try {
@@ -373,6 +373,9 @@ class SavedRecordingUploader @Inject constructor(
         }
 
     /**
+     * Whether the transport is there, waiting a bounded time for it; false too once the user
+     * turns uploads off.
+     *
      * Polled rather than driven by a network callback: the answer must be the one
      * [isCloudNetworkAvailable] gives, which is what the sync loop and the attempts use too.
      */

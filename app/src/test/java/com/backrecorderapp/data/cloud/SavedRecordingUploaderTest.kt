@@ -541,7 +541,7 @@ class SavedRecordingUploaderTest {
             uploader.enqueue(sourceFile(), "My Recording.m4a")
         }
 
-        // The remaining attempts would have gone out over cellular against the user's setting.
+        // Wi-Fi never returns here; the remaining attempts would have gone out over cellular against the user's setting.
         coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
         // Nor is the copy probed for: the transport does not return within
         // TRANSPORT_RETURN_TIMEOUT_MS, and a probe without one would hold the upload lock for the
@@ -581,9 +581,81 @@ class SavedRecordingUploaderTest {
         }
 
     @Test
-    fun `reports when the transport returns but the copy is not on Drive`() = runTest {
+    fun `resumes its remaining attempts when the transport returns`() = runTest {
+        var attempts = 0
         coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
-            every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+            attempts++
+            if (attempts > 1) return@answers "drive-id"
+            loseWifiFor(15_000)
+            throw RuntimeException("connection reset")
+        }
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        assertEquals(2, attempts)
+        assertTrue("the second attempt reached Drive", reported.isEmpty())
+        verify(exactly = 0) { uploadFailureNotifier.notifyUploadFailed(any()) }
+    }
+
+    @Test
+    fun `resumes after a loss that came before any transfer`() = runTest {
+        var checks = 0
+        coEvery { driveCloudStorage.checkReachable() } coAnswers {
+            checks++
+            if (checks == 1) {
+                loseWifiFor(15_000)
+                throw ConnectException("network is unreachable")
+            }
+        }
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } returns "drive-id"
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
+        assertTrue(reported.isEmpty())
+    }
+
+    @Test
+    fun `a transport that drops after every attempt still gets only three, then a report`() =
+        runTest {
+            coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+                loseWifiFor(15_000)
+                throw RuntimeException("transient")
+            }
+            val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+            val reported = withFailureCollector(uploader) {
+                uploader.enqueue(sourceFile(), "My Recording.m4a")
+            }
+
+            coVerify(exactly = SavedRecordingUploader.MAX_ATTEMPTS) {
+                driveCloudStorage.uploadSavedRecording(any(), any(), any())
+            }
+            assertEquals(1, reported.size)
+        }
+
+    private fun TestScope.loseWifiFor(lossMs: Long) {
+        every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+        launch {
+            delay(lossMs)
+            every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns true
+        }
+    }
+
+    @Test
+    fun `reports when the transport returns but the last attempts fail too`() = runTest {
+        var attempts = 0
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+            attempts++
+            if (attempts == 1) {
+                every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+            }
             throw RuntimeException("transient")
         }
         val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
@@ -596,7 +668,7 @@ class SavedRecordingUploaderTest {
             }
         }
 
-        coVerify(exactly = 1) { driveCloudStorage.findSavedRecording(any()) }
+        assertEquals(SavedRecordingUploader.MAX_ATTEMPTS, attempts)
         assertEquals(1, reported.size)
     }
 
@@ -615,9 +687,10 @@ class SavedRecordingUploaderTest {
         advanceTimeBy(SavedRecordingUploader.TRANSPORT_RETURN_TIMEOUT_MS / 2)
         assertTrue("the transport may still come back", reported.isEmpty())
 
-        advanceUntilIdle()
-        collector.cancel()
+        // One bound, not a second one on the way to the report.
+        advanceTimeBy(SavedRecordingUploader.TRANSPORT_RETURN_TIMEOUT_MS * 3 / 4)
         assertEquals(1, reported.size)
+        collector.cancel()
         coVerify(exactly = 0) { driveCloudStorage.findSavedRecording(any()) }
     }
 
