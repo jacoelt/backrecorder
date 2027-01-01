@@ -97,6 +97,14 @@ class RecordedTimelineTest {
     }
 
     @Test
+    fun `clamping moves off the edge of the gap that borders no audio on that side`() {
+        assertEquals(gapEnd, timeline.clampToRecorded(gapStart, Side.AFTER))
+        assertEquals(gapStart, timeline.clampToRecorded(gapStart, Side.BEFORE))
+        assertEquals(gapStart, timeline.clampToRecorded(gapEnd, Side.BEFORE))
+        assertEquals(gapEnd, timeline.clampToRecorded(gapEnd, Side.AFTER))
+    }
+
+    @Test
     fun `recorded time between two moments leaves the gap out`() {
         assertEquals(10 * minute, timeline.recordedBetween(gapStart - 5 * minute, gapEnd + 5 * minute))
         assertTrue(timeline.gapsWithin(gapStart - minute, gapEnd + minute).isNotEmpty())

@@ -100,6 +100,29 @@ class WaveformViewEdgeGrabTest {
         assertTrue("start handle moved: $startFractions", startFractions.isEmpty())
     }
 
+    /** #203: with the whole buffer selected, the end handle moves without the start moving first. */
+    @Test
+    fun endTabAtTheRightEdgeIsGrabbedInTheMarginWithTheStartAtTheLeftEdge() {
+        showWaveform(selectionStart = bufferStart, selectionEnd = bufferEnd)
+        var expected = 0f
+
+        composeRule.onRoot().performTouchInput {
+            val y = 218.dp.toPx()
+            val fromX = width - 8.dp.toPx()
+            val toX = width / 2f
+            expected = drawnFraction(toX, width.toFloat(), margin.toPx())
+            down(Offset(fromX, y))
+            moveTo(Offset(width * 0.75f, y))
+            moveTo(Offset(toX, y))
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("end handle not moved: $endFractions", endFractions.isNotEmpty())
+        assertEquals(expected, endFractions.last(), 0.01f)
+        assertTrue("start handle moved: $startFractions", startFractions.isEmpty())
+    }
+
     private fun fractionOf(time: Long) = (time - bufferStart).toFloat() / (bufferEnd - bufferStart)
 
     private fun drawnFraction(x: Float, surfaceWidth: Float, marginPx: Float) =

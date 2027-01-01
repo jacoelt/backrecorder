@@ -124,6 +124,78 @@ class MainViewModelGapTest {
     }
 
     @Test
+    fun `the end handle beside the start keeps a minute of audio when a pause is between them`() = runTest {
+        segments.value = listOf(
+            segment("a", firstStart, firstStart + 10 * minute + 20_000, isComplete = true),
+            segment("b", secondStart, secondEnd, isComplete = true)
+        )
+        val viewModel = openScreen()
+        viewModel.selectWholeBuffer()
+        viewModel.updateSelectionStart(firstStart + 10 * minute + 10_000)
+
+        viewModel.updateSelectionEnd(firstStart + 10 * minute + 20_000)
+
+        val state = viewModel.uiState.value
+        assertEquals(firstStart + 10 * minute, state.selectionStartTime)
+        assertEquals(secondStart + 40_000, state.selectionEndTime)
+        assertEquals(minute, state.timeline.recordedBetween(state.selectionStartTime, state.selectionEndTime))
+    }
+
+    @Test
+    fun `the start handle beside the end keeps a minute of audio when a pause is between them`() = runTest {
+        segments.value = session("a", firstStart, 20) +
+            segment("b", secondStart, secondStart + 20_000, isComplete = true)
+        val viewModel = openScreen()
+        viewModel.selectWholeBuffer()
+
+        viewModel.updateSelectionStart(secondStart)
+
+        val state = viewModel.uiState.value
+        assertEquals(firstEnd - 40_000, state.selectionStartTime)
+        assertEquals(secondStart + 20_000, state.selectionEndTime)
+        assertEquals(minute, state.timeline.recordedBetween(state.selectionStartTime, state.selectionEndTime))
+    }
+
+    @Test
+    fun `a handle dropped on the edge of a session it selects nothing of moves across the pause`() = runTest {
+        val viewModel = openScreen()
+        viewModel.selectWholeBuffer()
+        viewModel.updateSelectionStart(firstEnd)
+        assertEquals(secondStart, viewModel.uiState.value.selectionStartTime)
+
+        viewModel.selectWholeBuffer()
+        viewModel.updateSelectionEnd(secondStart)
+        assertEquals(firstEnd, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
+    fun `the handles stay put when the whole buffer holds under a minute of audio around a pause`() = runTest {
+        segments.value = listOf(
+            segment("a", firstStart, firstStart + 20_000, isComplete = true),
+            segment("b", secondStart, secondStart + 20_000, isComplete = true)
+        )
+        val viewModel = openScreen()
+        viewModel.selectWholeBuffer()
+
+        viewModel.updateSelectionStart(secondStart)
+        viewModel.updateSelectionEnd(firstStart)
+
+        assertEquals(firstStart, viewModel.uiState.value.selectionStartTime)
+        assertEquals(secondStart + 20_000, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
+    fun `the end handle moves inwards from the whole buffer with the start untouched`() = runTest {
+        val viewModel = openScreen()
+        viewModel.selectWholeBuffer()
+
+        viewModel.updateSelectionEnd(firstStart + 10 * minute)
+
+        assertEquals(firstStart, viewModel.uiState.value.selectionStartTime)
+        assertEquals(firstStart + 10 * minute, viewModel.uiState.value.selectionEndTime)
+    }
+
+    @Test
     fun `a following window slides across the pause and keeps its recorded length`() = runTest {
         // Recording again after the pause: a live edge for the window to follow.
         val live = segment("live", secondEnd, 0L, isComplete = false)
