@@ -387,7 +387,9 @@ class SavedRecordingUploader @Inject constructor(
                 mode = appPreferences.cloudUploadMode.first()
             }
             mode != CloudUploadMode.OFF
-        } ?: false
+            // Looked at once more: the clock runs on while a cached process is frozen, so the
+            // bound can expire with the transport long back and no poll having seen it.
+        } ?: isCloudNetworkAvailable(context, appPreferences.cloudUploadMode.first())
 
     /**
      * The id of a copy an earlier attempt of this run landed after all, or null.

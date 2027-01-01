@@ -541,7 +541,8 @@ class SavedRecordingUploaderTest {
             uploader.enqueue(sourceFile(), "My Recording.m4a")
         }
 
-        // Wi-Fi never returns here; the remaining attempts would have gone out over cellular against the user's setting.
+        // Wi-Fi never returns here; the remaining attempts would have gone out over cellular
+        // against the user's setting.
         coVerify(exactly = 1) { driveCloudStorage.uploadSavedRecording(any(), any(), any()) }
         // Nor is the copy probed for: the transport does not return within
         // TRANSPORT_RETURN_TIMEOUT_MS, and a probe without one would hold the upload lock for the
@@ -598,6 +599,26 @@ class SavedRecordingUploaderTest {
         assertEquals(2, attempts)
         assertTrue("the second attempt reached Drive", reported.isEmpty())
         verify(exactly = 0) { uploadFailureNotifier.notifyUploadFailed(any()) }
+    }
+
+    /** Back after the last poll, as it is when the process was frozen for the rest of the wait. */
+    @Test
+    fun `resumes when the transport is back by the time the wait runs out`() = runTest {
+        var attempts = 0
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+            attempts++
+            if (attempts > 1) return@answers "drive-id"
+            loseWifiFor(SavedRecordingUploader.TRANSPORT_RETURN_TIMEOUT_MS + 1_000)
+            throw RuntimeException("connection reset")
+        }
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        assertEquals(2, attempts)
+        assertTrue("the second attempt reached Drive", reported.isEmpty())
     }
 
     @Test
