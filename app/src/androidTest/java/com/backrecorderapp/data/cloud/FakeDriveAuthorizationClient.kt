@@ -1,6 +1,8 @@
 package com.backrecorderapp.data.cloud
 
+import android.app.PendingIntent
 import android.content.Intent
+import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.RevokeAccessRequest
@@ -49,6 +51,9 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
     private var granted: Boolean = false
 
     @Volatile
+    private var consentRequired: Boolean = false
+
+    @Volatile
     private var revocationHold: Hold? = null
 
     /** Parks the calls that reach it until [release], as a Play Services that never answers. */
@@ -77,6 +82,11 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
         granted = true
     }
 
+    /** Makes `authorize` ask for consent until [FakeConsentActivity] has approved it. */
+    fun requireConsent() {
+        consentRequired = true
+    }
+
     fun issuedTokens(): List<String> = synchronized(issued) { issued.toList() }
 
     /**
@@ -98,15 +108,23 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
         grantedScopes = listOf(DriveScopes.DRIVE_FILE)
         failure = null
         granted = false
+        consentRequired = false
         revocationHold?.release()
         revocationHold = null
     }
 
     override suspend fun authorize(request: AuthorizationRequest): AuthorizationResult {
         failure?.let { throw it }
+        if (consentRequired) {
+            return AuthorizationResult(null, null, null, emptyList(), null, consentScreen())
+        }
         // The same shape an unreachable Play Services gives: DriveAuthManager reports Failed and
         // keeps the session it had, rather than claiming a grant nobody asked for.
         if (!granted) throw IOException("No Drive grant; call grantAccess() first")
+        return grant()
+    }
+
+    private fun grant(): AuthorizationResult {
         val token = "fake-token-" + counter.incrementAndGet()
         issued += token
         return AuthorizationResult(
@@ -119,14 +137,32 @@ class FakeDriveAuthorizationClient @Inject constructor() : DriveAuthorizationCli
         )
     }
 
+    private fun consentScreen(): PendingIntent {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val intent = Intent().setClassName(
+            instrumentation.context.packageName,
+            FakeConsentActivity::class.java.name
+        )
+        return PendingIntent.getActivity(
+            instrumentation.targetContext,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     override suspend fun revokeAccess(request: RevokeAccessRequest) {
         revoked += request.account?.name
         revocationHold?.park()
         failure?.let { throw it }
     }
 
-    override fun resultFromIntent(data: Intent): AuthorizationResult =
-        throw UnsupportedOperationException(
-            "The fake grant never needs consent, so no consent intent is ever launched"
-        )
+    override fun resultFromIntent(data: Intent): AuthorizationResult {
+        check(data.getBooleanExtra(FakeConsentActivity.EXTRA_APPROVED, false)) {
+            "This result did not come from FakeConsentActivity"
+        }
+        consentRequired = false
+        granted = true
+        return grant()
+    }
 }
