@@ -742,6 +742,30 @@ class SavedRecordingUploaderTest {
     }
 
     @Test
+    fun `reports without probing when the last attempt loses the transport for good`() = runTest {
+        var attempts = 0
+        coEvery { driveCloudStorage.uploadSavedRecording(any(), any(), any()) } answers {
+            attempts++
+            if (attempts == SavedRecordingUploader.MAX_ATTEMPTS) {
+                every { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } returns false
+            }
+            throw RuntimeException("transient")
+        }
+        val uploader = buildUploader(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
+        val reported = withFailureCollector(uploader) {
+            uploader.enqueue(sourceFile(), "My Recording.m4a")
+        }
+
+        assertEquals(SavedRecordingUploader.MAX_ATTEMPTS, attempts)
+        assertEquals(1, reported.size)
+        // One ahead of each retry, and no final one.
+        coVerify(exactly = SavedRecordingUploader.MAX_ATTEMPTS - 1) {
+            driveCloudStorage.findSavedRecording(any())
+        }
+    }
+
+    @Test
     fun `says nothing when the last attempt loses the transport and the copy had landed`() =
         runTest {
             var attempts = 0
