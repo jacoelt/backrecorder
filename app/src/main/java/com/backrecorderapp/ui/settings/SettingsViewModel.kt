@@ -298,7 +298,6 @@ class SettingsViewModel @Inject constructor(
             block()
         } catch (e: IOException) {
             Log.w(TAG, "Could not save setting: $what", e)
-            _driveError.value = DriveError.SETTING_NOT_SAVED
         }
     }
 
