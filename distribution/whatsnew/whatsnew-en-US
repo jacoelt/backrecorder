@@ -2,9 +2,9 @@
 - Opens faster, even with bad settings; shows if recording.
 - Selections survive interruptions; saves don't stall.
 - Handles work at edges and pauses.
-- A live "15 min" selection stays 15 min, free.
-- After a stop, last 24h kept up to 3 days, with a warning; gaps show.
-- Resume in a tap after a restart.
+- A live "15 min" stays 15 min and free.
+- After a stop, 24h kept up to 3 days, with a warning; gaps show.
+- After a restart, resume in a tap.
 - No marketing tracking.
 - Settings: privacy policy, unsaved-change warning.
-- Drive: new audio uploads first, switch account, disconnect fix, failure alerts.
+- Drive: new audio uploads first, switch account, disconnect fix, failure alerts, retries.

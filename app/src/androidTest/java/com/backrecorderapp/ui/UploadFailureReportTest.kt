@@ -3,6 +3,9 @@ package com.backrecorderapp.ui
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,7 +14,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.core.app.NotificationCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.UiDevice
 import com.backrecorderapp.BackRecorderApp
 import com.backrecorderapp.MainActivity
 import com.backrecorderapp.R
@@ -43,7 +48,7 @@ import java.io.File
 import javax.inject.Inject
 
 /**
- * What the user is told when a saved recording's Drive copy fails (#84, #199): the message on the
+ * What the user is told when a saved recording's Drive copy fails (#84, #199, #212): the message on the
  * main screen, and the notification, whose lock-screen version must not name the recording. And that
  * they are told nothing when the copy gets there in the end.
  */
@@ -77,6 +82,7 @@ class UploadFailureReportTest {
         billing.setUnresolved()
         notificationManager.cancelAll()
         stagedUploads().forEach { it.delete() }
+        setWifiEnabled(true)
         runBlocking {
             preferences.restoreAll()
             driveAuthManager.signOut()
@@ -191,6 +197,58 @@ class UploadFailureReportTest {
         assertEquals("Copies on Drive", 1, server.entries().count { it.name == RECORDING_NAME })
     }
 
+    /**
+     * The network goes after the first attempt fails and comes back later (#212). On mobile data,
+     * switching the setting to Wi-Fi only and back is that loss, without waiting on a radio.
+     */
+    @Test
+    fun aCopyInterruptedByALostNetworkIsSentOnceItReturnsAndTheUserIsToldNothing() {
+        FirstLaunchScreens.awaitMainScreen(composeRule)
+        val message = appContext.getString(R.string.cloud_saved_upload_failed, RECORDING_NAME)
+        setWifiEnabled(false)
+        runBlocking {
+            awaitUntil("The emulator never moved to mobile data") { isOnMobileData() }
+        }
+
+        server.failNextUploadBeforeStoring(beforeAnswering = {
+            runBlocking { appPreferences.setCloudUploadMode(CloudUploadMode.WIFI_ONLY) }
+        })
+        enqueueSavedRecording()
+        composeRule.waitUntil(STATE_TIMEOUT_MS) {
+            server.recordedCalls().any { it.status == 500 }
+        }
+
+        val callsWhenLost = server.recordedCalls().size
+        val backAt = SystemClock.elapsedRealtime() + NETWORK_LOSS_MS
+        composeRule.waitUntil(STATE_TIMEOUT_MS) {
+            composeRule.onAllNodesWithText(message).assertCountEquals(0)
+            assertEquals("Requests sent without a network", callsWhenLost, server.recordedCalls().size)
+            SystemClock.elapsedRealtime() >= backAt
+        }
+        runBlocking { appPreferences.setCloudUploadMode(CloudUploadMode.ALWAYS_ON) }
+
+        awaitUploadFinished {
+            composeRule.onAllNodesWithText(message).assertCountEquals(0)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(message).assertCountEquals(0)
+        assertEquals("Upload-failure notifications", 0, cloudNotifications().size)
+        assertEquals("Failed attempts", 1, server.recordedCalls().count { it.status == 500 })
+        assertEquals("Copies on Drive", 1, server.entries().count { it.name == RECORDING_NAME })
+    }
+
+    private fun setWifiEnabled(enabled: Boolean) {
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            .executeShellCommand("svc wifi " + if (enabled) "enable" else "disable")
+    }
+
+    private fun isOnMobileData(): Boolean {
+        val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+        val active = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return active.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            active.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
     private fun enqueueSavedRecording() {
         val saved = File(appContext.cacheDir, "upload-report.m4a").apply { writeBytes(ByteArray(64)) }
         savedRecordingUploader.enqueue(saved, RECORDING_NAME)
@@ -232,6 +290,9 @@ class UploadFailureReportTest {
     private companion object {
         const val RECORDING_NAME = "Chat with HR.m4a"
         const val MARKER_ID = 1
+
+        /** Outlasts the 2 s before the second attempt, and stays well inside the 60 s wait. */
+        const val NETWORK_LOSS_MS = 5_000L
 
         /** Well over one unanswered check, which is given up on after 30 s at most, plus the retry. */
         const val UPLOAD_TIMEOUT_MS = 90_000L
