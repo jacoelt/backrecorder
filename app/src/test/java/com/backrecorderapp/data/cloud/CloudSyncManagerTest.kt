@@ -313,6 +313,19 @@ class CloudSyncManagerTest {
     }
 
     @Test
+    fun `leaving wifi part-way through a backlog stops the uploads at once`() = runTest {
+        pending += (1..10).map { segment("s$it") }
+        val uploaded = recordUploads(onUpload = { count -> if (count == 3) onCellular() })
+
+        val sync = manager(testScheduler)
+        sync.startSync()
+        advanceTimeBy(TICK_MS * 3)
+        sync.stopSync()
+
+        assertEquals("Uploaded: $uploaded", 3, uploaded.size)
+    }
+
+    @Test
     fun `uploads at most twenty segments per tick`() = runTest {
         pending += (1..25).map { segment("s$it") }
         coEvery { driveCloudStorage.uploadSegment(any()) } returns "cloud"
@@ -479,9 +492,11 @@ class CloudSyncManagerTest {
         assertEquals("A working recovery must not back off", listOf("first", "second"), uploaded)
 
         advanceTimeBy(TICK_MS)
-        assertEquals("The recovery never finished", 0, stale.size)
-        coVerify(exactly = 0) { driveCloudStorage.deleteFile(any()) }
         sync.stopSync()
+        assertEquals("The recovery never finished", 0, stale.size)
+        coVerify(exactly = 3) { driveCloudStorage.moveToRecoveryFolder(any(), any()) }
+        coVerify(exactly = 3) { driveCloudStorage.moveToRecoveryFolder(any(), "recovery_x") }
+        coVerify(exactly = 0) { driveCloudStorage.deleteFile(any()) }
     }
 
     @Test

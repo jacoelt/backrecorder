@@ -120,6 +120,9 @@ class FakeDriveServer @Inject constructor() {
     private val unansweredReachabilityChecks = AtomicInteger(0)
 
     @Volatile
+    private var maxPageSize: Int = DEFAULT_MAX_PAGE_SIZE
+
+    @Volatile
     private var accountId: String = DEFAULT_ACCOUNT_ID
 
     @Volatile
@@ -210,6 +213,7 @@ class FakeDriveServer @Inject constructor() {
         beforeRefusingNextUpload = null
         storageFull = false
         unansweredReachabilityChecks.set(0)
+        maxPageSize = DEFAULT_MAX_PAGE_SIZE
         accountId = DEFAULT_ACCOUNT_ID
         accountEmail = DEFAULT_ACCOUNT_EMAIL
     }
@@ -265,6 +269,14 @@ class FakeDriveServer @Inject constructor() {
      */
     fun ignoreNextReachabilityCheck() {
         unansweredReachabilityChecks.set(1)
+    }
+
+    /**
+     * Raises the page size until [reset], for a test with more than forty files: the client stops
+     * listing after twenty pages, so at the default size it would never see the rest.
+     */
+    fun servePagesOf(size: Int) {
+        maxPageSize = size
     }
 
     /** Makes the server answer 401 to [token], as Drive does once a token is no longer good. */
@@ -568,7 +580,7 @@ class FakeDriveServer @Inject constructor() {
         // every time. Drive would honour the requested size; answering with fewer is allowed, and
         // a fake that always fits everything in one page leaves that loop untested.
         val requested = request.query["pageSize"]?.toIntOrNull() ?: matched.size
-        val pageSize = requested.coerceIn(1, MAX_PAGE_SIZE)
+        val pageSize = requested.coerceIn(1, maxPageSize)
         val from = request.query["pageToken"]?.toIntOrNull() ?: 0
         val page = matched.drop(from).take(pageSize)
 
@@ -867,7 +879,7 @@ class FakeDriveServer @Inject constructor() {
         private const val DRAIN_POLL_MS = 100L
 
         /** Deliberately tiny: see [list]. */
-        private const val MAX_PAGE_SIZE = 2
+        private const val DEFAULT_MAX_PAGE_SIZE = 2
 
         private val HEADER_END = "\r\n\r\n".toByteArray(Charsets.UTF_8)
     }
