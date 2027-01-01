@@ -132,10 +132,10 @@ jobs:
         shard: [0, 1, 2]
     env:
       SHARDS: 3
-    # Every failure mode here is fast except a hang in adb or Gradle after the
-    # emulator is up, which the action does not cap. Without this the job would
-    # fall back to GitHub's 6-hour default, and a push to main is not cancelled
-    # by the concurrency group above, so nothing would reclaim the runner.
+    # A backstop: `HiltTestRunner` limits each test and run-emulator-shard.sh each run, both
+    # inside this, because the evidence of a hang is lost if the job itself times out. Without
+    # it the job would fall back to GitHub's 6-hour default, and a push to main is not
+    # cancelled by the concurrency group above, so nothing would reclaim the runner.
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -223,7 +223,7 @@ jobs:
       # results, both of which die with the runner.
       - name: Upload instrumented test report
         # Also after a test needed its second try, whose log is the only record of why.
-        if: ${{ always() && (steps.instrumented_tests.outcome == 'failure' || hashFiles('shard-results/second/**') != '') }}
+        if: ${{ always() && (contains(fromJSON('["failure", "cancelled"]'), steps.instrumented_tests.outcome) || hashFiles('shard-results/second/**') != '') }}
         uses: actions/upload-artifact@v4
         with:
           name: instrumented-test-report-${{ matrix.shard }}
