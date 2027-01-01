@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,7 +35,7 @@ object Routes {
 }
 
 @Composable
-fun NavGraph() {
+fun NavGraph(mainScreenRequest: MainScreenRequest) {
     val navController = rememberNavController()
     val disclaimerViewModel: DisclaimerViewModel = hiltViewModel()
     val disclaimerAccepted by disclaimerViewModel.disclaimerAccepted.collectAsState()
@@ -137,6 +138,17 @@ fun NavGraph() {
 
         composable(Routes.KEEP_ALIVE) {
             KeepAliveScreen(onNavigateBack = { navController.popBackStack() })
+        }
+    }
+
+    // After NavHost, which gives the controller its graph and its restored back stack.
+    LaunchedEffect(navController, mainScreenRequest) {
+        mainScreenRequest.pending.collect { requested ->
+            if (!requested) return@collect
+            mainScreenRequest.consume()
+            // A pop, never a navigate: during the first-launch steps MAIN is not on the back
+            // stack, so this does nothing and a tap cannot skip them.
+            navController.popBackStack(Routes.MAIN, inclusive = false)
         }
     }
 }

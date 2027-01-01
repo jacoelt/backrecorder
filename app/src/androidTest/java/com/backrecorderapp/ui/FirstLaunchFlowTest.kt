@@ -160,6 +160,15 @@ class FirstLaunchFlowTest {
         }
     }
 
+    @Test
+    fun aNotificationTapDoesNotSkipTheDisclaimer() {
+        FirstLaunchScreens.awaitDisclaimer(composeRule)
+
+        NotificationTaps.tapAndAwaitDelivery(composeRule)
+
+        FirstLaunchScreens.awaitDisclaimer(composeRule)
+    }
+
     /**
      * The privacy step navigates only once its write has returned, so these are already on disk:
      * answered, and diagnostics on although its switch was never touched (#152).

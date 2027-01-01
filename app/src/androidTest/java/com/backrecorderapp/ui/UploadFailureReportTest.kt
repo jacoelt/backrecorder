@@ -11,7 +11,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.core.app.NotificationCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -168,6 +170,33 @@ class UploadFailureReportTest {
             val value = publicVersion.extras.get(key).toString()
             assertFalse("The public version names the recording in $key", RECORDING_NAME in value)
         }
+    }
+
+    /** The message is only ever shown on the main screen, so the tap has to lead there (#190). */
+    @Test
+    fun tappingTheNotificationInSettingsShowsTheMessage() {
+        FirstLaunchScreens.awaitMainScreen(composeRule)
+        val message = appContext.getString(R.string.cloud_saved_upload_failed, RECORDING_NAME)
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.waitUntil(STATE_TIMEOUT_MS) {
+            composeRule.onAllNodesWithText(appContext.getString(R.string.start_recording))
+                .fetchSemanticsNodes().isEmpty()
+        }
+
+        server.refuseUploadsForFullStorage()
+        enqueueSavedRecording()
+        val notification = NotificationTaps.awaitPosted(
+            appContext.getString(R.string.cloud_saved_upload_failed_title)
+        )
+        composeRule.onAllNodesWithText(message).assertCountEquals(0)
+
+        NotificationTaps.tapAndAwaitDelivery(composeRule, notification.contentIntent)
+
+        composeRule.waitUntil(STATE_TIMEOUT_MS) {
+            composeRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(message).assertIsDisplayed()
+        awaitUploadFinished()
     }
 
     /** The first check goes unanswered, so the uploader gives up on it and tries again (#199). */
