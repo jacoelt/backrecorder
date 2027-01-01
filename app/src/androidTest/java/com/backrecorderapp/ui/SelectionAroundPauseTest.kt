@@ -159,9 +159,14 @@ class SelectionAroundPauseTest {
         awaitHandleTime(firstStart + FIRST_MS)
     }
 
-    /** Recording starts only once the screen is up: the drag has to land in the live session's first minute. */
+    /**
+     * Recording starts only once the screen is up: the drag has to land in the live session's first
+     * minute. Checks the follow and its label only: the next live tick widens any following
+     * selection to a minute, so the minimum the drag itself keeps is pinned in
+     * `MainViewModelGapTest`.
+     */
     @Test
-    fun theStartHandleDraggedToTheLiveEdgeJustAfterAPauseKeepsAMinuteAndFollows() {
+    fun theStartHandleDraggedToTheLiveEdgeJustAfterAPauseFollowsAcrossIt() {
         awaitText(string(R.string.preset_all))
         RecordingService.start(appContext)
         recorderFactory.awaitRecorder(index = 0)
