@@ -72,6 +72,10 @@ android {
         // resets DataStore, the Room database, the cache directory *and* the runtime permission
         // grants. Only meaningful together with the orchestrator in `testOptions` below.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+
+        // `HiltTestRunner` fails a test still running after this long, with every thread's stack.
+        // The slowest test takes under 40 s on a CI emulator.
+        testInstrumentationRunnerArguments["hangTimeoutSeconds"] = "180"
     }
 
     signingConfigs {
