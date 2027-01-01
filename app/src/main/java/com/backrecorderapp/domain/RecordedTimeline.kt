@@ -105,14 +105,18 @@ class RecordedTimeline private constructor(val spans: List<RecordedSpan>) {
 
     /**
      * [time] moved out of any gap it falls in: forward to the next span's start, or back to the
-     * previous span's end. Times outside the buffer are clamped to it.
+     * previous span's end. The edge [side] moves away from counts as inside: a selection starting
+     * where a pause does, or ending where one ends, holds no audio on that side (#264). Times
+     * outside the buffer are clamped to it.
      */
     fun clampToRecorded(time: Long, side: Side): Long {
         if (spans.isEmpty()) return time
         if (time <= start) return start
         if (time >= end) return end
-        val gap = gaps.firstOrNull { time > it.start && time < it.end } ?: return time
-        return if (side == Side.AFTER) gap.end else gap.start
+        return when (side) {
+            Side.AFTER -> gaps.firstOrNull { time >= it.start && time < it.end }?.end
+            Side.BEFORE -> gaps.firstOrNull { time > it.start && time <= it.end }?.start
+        } ?: time
     }
 
     override fun equals(other: Any?): Boolean = other is RecordedTimeline && other.spans == spans

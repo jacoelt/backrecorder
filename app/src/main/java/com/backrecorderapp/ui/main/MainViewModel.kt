@@ -573,6 +573,9 @@ class MainViewModel @Inject constructor(
      * gap-collapsed axis it draws (#239). A handle released over a gap marker arrives on one of
      * its two edges, and the minute snap can still push it into the gap; it is moved out again
      * here, to the start of the span after it.
+     *
+     * The handles keep at least a minute of **recorded** audio between them (#264): a minute of
+     * clock time can be all pause.
      */
     fun updateSelectionStart(time: Long) {
         val state = _uiState.value
@@ -580,14 +583,12 @@ class MainViewModel @Inject constructor(
         // Floor to previous minute so the start always rounds outward (earlier),
         // preserving any audio the user dragged near.
         val snapped = (time / MINUTE_MS) * MINUTE_MS
-        val latest = state.selectionEndTime - MINUTE_MS
+        val audioBeforeEnd = recordedLength(state, state.bufferStartTime, state.selectionEndTime)
         // A selection under a minute ("Select it" on a short session) has no room to move.
-        if (latest < state.bufferStartTime) return
-        val bounded = snapped.coerceIn(state.bufferStartTime, latest)
-        // Out of a gap forward, unless that would leave less than a minute before the end.
+        if (audioBeforeEnd < MINUTE_MS) return
+        val latest = state.timeline.timeAt(audioBeforeEnd - MINUTE_MS, RecordedTimeline.Side.AFTER)
+        val bounded = snapped.coerceIn(state.timeline.start, latest)
         val clamped = state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.AFTER)
-            .takeIf { it <= latest }
-            ?: state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.BEFORE)
         requestedSelectionLength = recordedLength(state, clamped, state.selectionEndTime)
         _uiState.value = state.copy(selectionStartTime = clamped)
     }
@@ -597,15 +598,14 @@ class MainViewModel @Inject constructor(
         val state = _uiState.value
         if (state.bufferEndTime <= state.bufferStartTime) return
         // Ceil to next minute so the end always rounds outward (later). The
-        // clamp to bufferEndTime then lets the user reach the currently-recording
-        // minute even when bufferEndTime is not on a minute boundary (issue #7).
+        // clamp to the buffer's end then lets the user reach the currently-recording
+        // minute even when that end is not on a minute boundary (issue #7).
         val snapped = ((time + MINUTE_MS - 1) / MINUTE_MS) * MINUTE_MS
-        val earliest = state.selectionStartTime + MINUTE_MS
-        if (earliest > state.bufferEndTime) return
-        val bounded = snapped.coerceIn(earliest, state.bufferEndTime)
+        val audioToEarliest = state.timeline.offsetOf(state.selectionStartTime) + MINUTE_MS
+        if (audioToEarliest > state.timeline.recordedMs) return
+        val earliest = state.timeline.timeAt(audioToEarliest, RecordedTimeline.Side.BEFORE)
+        val bounded = snapped.coerceIn(earliest, state.timeline.end)
         val clamped = state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.BEFORE)
-            .takeIf { it >= earliest }
-            ?: state.timeline.clampToRecorded(bounded, RecordedTimeline.Side.AFTER)
         requestedSelectionLength = recordedLength(state, state.selectionStartTime, clamped)
         _uiState.value = state.copy(
             selectionEndTime = clamped,

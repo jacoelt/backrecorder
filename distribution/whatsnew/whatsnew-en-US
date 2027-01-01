@@ -1,10 +1,10 @@
 - Fixed a crash that ended recordings.
-- Opens faster, even with damaged settings; shows if it's recording.
+- Opens faster, even with damaged settings; shows if recording.
 - Selections survive interruptions; saves don't stall.
-- Handles work at the edges.
-- A live "15 min" stays 15 min and free.
-- After a stop, 24h is kept up to 3 days, with a warning; gaps show.
+- Handles work at edges and pauses.
+- A live "15 min" selection stays 15 min and free.
+- After a stop, the last 24h is kept up to 3 days, with a warning; gaps show.
 - After a restart, resume in a tap.
 - No marketing tracking.
 - Settings: privacy policy, unsaved-change warning.
-- Drive: switch account, reliable disconnect, failure alerts, network-drop retries.
+- Drive: switch account, reliable disconnect, failure alerts.
